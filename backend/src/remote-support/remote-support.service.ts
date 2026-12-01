@@ -836,27 +836,8 @@ export class RemoteSupportService {
 
     const updated = await this.prisma.$transaction(async (tx) => {
       // Atomic conditional transition: ensures only one concurrent approve/reject/cancel wins
-      const transitioned = await tx.remoteSupportSession.updateMany({
-        where: {
-          id: sessionId,
-          requesterId: user.id,
-          status: 'REQUESTED',
-        },
-        data: {
-          status: 'APPROVED',
-          approvedAt: now,
-          approvalExpiresAt,
-        },
-      });
-
-      if (transitioned.count !== 1) {
-        throw new ConflictException(
-          'Session state changed concurrently. Please reload and try again',
-        );
-      }
-
       const session = await tx.remoteSupportSession.update({
-        where: { id: sessionId, status: 'REQUESTED' },
+        where: { id: sessionId, requesterId: user.id, status: 'REQUESTED' },
         data: {
           status: 'APPROVED',
           approvedAt: now,
@@ -948,28 +929,8 @@ export class RemoteSupportService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const transitioned = await tx.remoteSupportSession.updateMany({
-        where: {
-          id: sessionId,
-          requesterId: user.id,
-          status: 'REQUESTED',
-        },
-        data: {
-          status: 'REJECTED',
-          rejectedAt: now,
-          endedAt: now,
-          rejectionReason: dto.reason ?? null,
-        },
-      });
-
-      if (transitioned.count !== 1) {
-        throw new ConflictException(
-          'Session state changed concurrently. Please reload and try again',
-        );
-      }
-
       const session = await tx.remoteSupportSession.update({
-        where: { id: sessionId, status: 'REQUESTED' },
+        where: { id: sessionId, requesterId: user.id, status: 'REQUESTED' },
         data: {
           status: 'REJECTED',
           rejectedAt: now,
@@ -977,7 +938,7 @@ export class RemoteSupportService {
           rejectionReason: dto.reason ?? null,
         },
         include: {
-          ticket: { select: { id: true, code: true, title: true } },
+          ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
           device: true,
           requester: { select: { id: true, fullName: true, email: true } },
           technician: { select: { id: true, fullName: true, email: true } },
@@ -1077,26 +1038,18 @@ export class RemoteSupportService {
     }
 
     if (existing.approvalExpiresAt && existing.approvalExpiresAt <= now) {
-      await this.prisma.$transaction(async (tx) => {
-        const expiredUpdate = await tx.remoteSupportSession.updateMany({
-          where: { id: sessionId, status: 'APPROVED' },
-          data: {
-            status: 'CANCELLED',
-            cancelReason: 'Thời hạn chấp thuận đã hết hạn (Approval TTL expired)',
-            endedAt: now,
-          },
-        });
+      await this.prisma
+        .$transaction(async (tx) => {
+          await tx.remoteSupportSession.update({
+            where: { id: sessionId, status: 'APPROVED' },
+            data: {
+              status: 'CANCELLED',
+              cancelReason:
+                'Thời hạn chấp thuận đã hết hạn (Approval TTL expired)',
+              endedAt: now,
+            },
+          });
 
-        await tx.remoteSupportSession.update({
-          where: { id: sessionId, status: 'APPROVED' },
-          data: {
-            status: 'CANCELLED',
-            cancelReason: 'Thời hạn chấp thuận đã hết hạn (Approval TTL expired)',
-            endedAt: now,
-          },
-        });
-
-        if (expiredUpdate.count === 1) {
           await tx.auditLog.create({
             data: {
               actorId: user.id,
@@ -1110,8 +1063,8 @@ export class RemoteSupportService {
               createdAt: now,
             },
           });
-        }
-      });
+        })
+        .catch((error: unknown) => this.rethrowTransitionConflict(error));
 
       throw new ConflictException(
         'Approval window has expired. Please request a new remote support session',
@@ -1128,7 +1081,7 @@ export class RemoteSupportService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const transitioned = await tx.remoteSupportSession.updateMany({
+      const session = await tx.remoteSupportSession.update({
         where: {
           id: sessionId,
           technicianId: user.id,
@@ -1138,20 +1091,6 @@ export class RemoteSupportService {
             { approvalExpiresAt: { gt: now } },
           ],
         },
-        data: {
-          status: 'IN_PROGRESS',
-          startedAt: now,
-        },
-      });
-
-      if (transitioned.count !== 1) {
-        throw new ConflictException(
-          'Session state changed concurrently or approval expired. Please reload and try again',
-        );
-      }
-
-      const session = await tx.remoteSupportSession.update({
-        where: { id: sessionId, status: 'APPROVED', approvalExpiresAt: { gt: now } },
         data: {
           status: 'IN_PROGRESS',
           startedAt: now,
@@ -1235,24 +1174,6 @@ export class RemoteSupportService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const transitioned = await tx.remoteSupportSession.updateMany({
-        where: {
-          id: sessionId,
-          status: 'IN_PROGRESS',
-        },
-        data: {
-          status: 'COMPLETED',
-          endedAt: now,
-          resultSummary: dto.resultSummary,
-        },
-      });
-
-      if (transitioned.count !== 1) {
-        throw new ConflictException(
-          'Session state changed concurrently. Please reload and try again',
-        );
-      }
-
       const session = await tx.remoteSupportSession.update({
         where: { id: sessionId, status: 'IN_PROGRESS' },
         data: {
@@ -1261,7 +1182,7 @@ export class RemoteSupportService {
           resultSummary: dto.resultSummary,
         },
         include: {
-          ticket: { select: { id: true, code: true, title: true } },
+          ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
           device: true,
           requester: { select: { id: true, fullName: true, email: true } },
           technician: { select: { id: true, fullName: true, email: true } },
@@ -1375,24 +1296,6 @@ export class RemoteSupportService {
         : 'Kỹ thuật viên hủy yêu cầu hỗ trợ từ xa');
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const transitioned = await tx.remoteSupportSession.updateMany({
-        where: {
-          id: sessionId,
-          status: { in: ACTIVE_SESSION_STATUSES },
-        },
-        data: {
-          status: 'CANCELLED',
-          endedAt: now,
-          cancelReason,
-        },
-      });
-
-      if (transitioned.count !== 1) {
-        throw new ConflictException(
-          'Session state changed concurrently. Please reload and try again',
-        );
-      }
-
       const session = await tx.remoteSupportSession.update({
         where: { id: sessionId, status: { in: ACTIVE_SESSION_STATUSES } },
         data: {
@@ -1401,7 +1304,7 @@ export class RemoteSupportService {
           cancelReason,
         },
         include: {
-          ticket: { select: { id: true, code: true, title: true } },
+          ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
           device: true,
           requester: { select: { id: true, fullName: true, email: true } },
           technician: { select: { id: true, fullName: true, email: true } },
