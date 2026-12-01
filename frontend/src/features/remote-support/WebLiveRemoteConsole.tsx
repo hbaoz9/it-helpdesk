@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import {
   AimOutlined,
@@ -115,10 +115,12 @@ export default function WebLiveRemoteConsole({
   const addedRemoteIceCountRef = useRef<number>(0);
   const p2pConnectedRef = useRef<boolean>(false);
   const lastHoverSentRef = useRef<number>(0);
+  const syncInFlightRef = useRef<boolean>(false);
+  const lastRenegotiateAtRef = useRef<number>(0);
 
   const [messageApi, contextHolder] = message.useMessage();
 
-  function closePeerConnection() {
+  const closePeerConnection = useCallback(() => {
     if (dcRef.current) {
       try {
         dcRef.current.close();
@@ -135,18 +137,25 @@ export default function WebLiveRemoteConsole({
       }
       pcRef.current = null;
     }
+    if (remoteP2pVideoRef.current) {
+      remoteP2pVideoRef.current.srcObject = null;
+    }
     p2pConnectedRef.current = false;
     setP2pVideoReady(false);
     setDataChannelReady(false);
-  }
+  }, []);
 
-  function bindDataChannel(dc: RTCDataChannel) {
+  const bindDataChannel = useCallback((dc: RTCDataChannel) => {
     dcRef.current = dc;
     dc.onopen = () => {
-      setDataChannelReady(true);
+      if (dcRef.current === dc) {
+        setDataChannelReady(true);
+      }
     };
     dc.onclose = () => {
-      setDataChannelReady(false);
+      if (dcRef.current === dc) {
+        setDataChannelReady(false);
+      }
     };
     dc.onmessage = (ev) => {
       try {
@@ -167,139 +176,277 @@ export default function WebLiveRemoteConsole({
         /* ignore malformed packet */
       }
     };
-  }
+  }, []);
 
-  async function publishRequesterWebRtcOffer(stream: MediaStream) {
-    closePeerConnection();
-    const pc = new RTCPeerConnection(RTC_CONFIG);
-    pcRef.current = pc;
-    addedRemoteIceCountRef.current = 0;
+  const publishRequesterWebRtcOffer = useCallback(
+    async (stream: MediaStream) => {
+      closePeerConnection();
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      pcRef.current = pc;
+      addedRemoteIceCountRef.current = 0;
 
-    // Ultra-low latency UDP DataChannel for 60Hz laser pointer & mouse coordinates
-    const dc = pc.createDataChannel('smartdesk-control', {
-      ordered: false,
-      maxRetransmits: 0,
-    });
-    bindDataChannel(dc);
+      // Buffer ICE candidates generated before sdpOffer is stored on backend,
+      // because posting sdpOffer resets requesterIceCandidates on the server.
+      let offerPublished = false;
+      const queuedLocalIce: Array<{
+        candidate: string;
+        sdpMid: string | null;
+        sdpMLineIndex: number | null;
+      }> = [];
 
-    stream.getTracks().forEach((track) => {
-      pc.addTrack(track, stream);
-    });
-
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
+      const sendLocalIce = (ice: {
+        candidate: string;
+        sdpMid: string | null;
+        sdpMLineIndex: number | null;
+      }) => {
+        if (pcRef.current !== pc) return;
         void exchangeWebRtcSignal(sessionId, {
-          iceCandidate: {
-            candidate: event.candidate.candidate,
-            sdpMid: event.candidate.sdpMid,
-            sdpMLineIndex: event.candidate.sdpMLineIndex,
-          },
+          iceCandidate: ice,
         }).catch(() => {
           /* ignore */
         });
-      }
-    };
+      };
 
-    pc.onconnectionstatechange = () => {
-      const connected = pc.connectionState === 'connected';
-      p2pConnectedRef.current = connected;
-      setP2pVideoReady(connected);
-      if (connected) {
-        void exchangeWebRtcSignal(sessionId, { p2pConnected: true }).catch(
-          () => {
-            /* ignore */
-          },
-        );
-      }
-    };
-
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-
-    if (offer.sdp) {
-      const signalSnap = await exchangeWebRtcSignal(sessionId, {
-        sdpOffer: { type: 'offer', sdp: offer.sdp },
+      // Ultra-low latency UDP DataChannel for 40Hz laser pointer & mouse coordinates
+      const dc = pc.createDataChannel('smartdesk-control', {
+        ordered: false,
+        maxRetransmits: 0,
       });
-      handledOfferGenRef.current = signalSnap.offerGeneration;
-      answerAppliedGenRef.current = 0;
-    }
-  }
+      bindDataChannel(dc);
 
-  async function acceptOfferAsTechnician(data: LiveSessionStateRecord) {
-    const { webrtc } = data;
-    if (!webrtc.sdpOffer) return;
+      stream.getTracks().forEach((track) => {
+        pc.addTrack(track, stream);
+      });
 
-    closePeerConnection();
-    handledOfferGenRef.current = webrtc.offerGeneration;
-    addedRemoteIceCountRef.current = 0;
+      pc.onicecandidate = (event) => {
+        if (
+          pcRef.current !== pc ||
+          !event.candidate ||
+          !event.candidate.candidate
+        ) {
+          return;
+        }
+        const ice = {
+          candidate: event.candidate.candidate,
+          sdpMid: event.candidate.sdpMid,
+          sdpMLineIndex: event.candidate.sdpMLineIndex,
+        };
+        if (!offerPublished) {
+          queuedLocalIce.push(ice);
+        } else {
+          sendLocalIce(ice);
+        }
+      };
 
-    const pc = new RTCPeerConnection(RTC_CONFIG);
-    pcRef.current = pc;
+      const syncRequesterP2pState = () => {
+        if (pcRef.current !== pc) return;
+        const connected =
+          pc.connectionState === 'connected' ||
+          pc.iceConnectionState === 'connected' ||
+          pc.iceConnectionState === 'completed';
+        const failedOrClosed =
+          pc.connectionState === 'failed' ||
+          pc.connectionState === 'disconnected' ||
+          pc.connectionState === 'closed' ||
+          pc.iceConnectionState === 'failed' ||
+          pc.iceConnectionState === 'disconnected' ||
+          pc.iceConnectionState === 'closed';
 
-    pc.ondatachannel = (event) => {
-      bindDataChannel(event.channel);
-    };
+        if (connected && !p2pConnectedRef.current) {
+          p2pConnectedRef.current = true;
+          setP2pVideoReady(true);
+          void exchangeWebRtcSignal(sessionId, { p2pConnected: true }).catch(
+            () => {
+              /* ignore */
+            },
+          );
+        } else if (failedOrClosed && p2pConnectedRef.current) {
+          p2pConnectedRef.current = false;
+          setP2pVideoReady(false);
+          void exchangeWebRtcSignal(sessionId, { p2pConnected: false }).catch(
+            () => {
+              /* ignore */
+            },
+          );
+        }
+      };
 
-    pc.ontrack = (event) => {
-      const [remoteStream] = event.streams;
-      if (remoteStream && remoteP2pVideoRef.current) {
-        remoteP2pVideoRef.current.srcObject = remoteStream;
-        void remoteP2pVideoRef.current.play().catch(() => {
-          /* autoplay muted works in all modern browsers */
+      pc.onconnectionstatechange = syncRequesterP2pState;
+      pc.oniceconnectionstatechange = syncRequesterP2pState;
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      if (offer.sdp && pcRef.current === pc) {
+        const signalSnap = await exchangeWebRtcSignal(sessionId, {
+          sdpOffer: { type: 'offer', sdp: offer.sdp },
         });
-        p2pConnectedRef.current = true;
-        setP2pVideoReady(true);
-      }
-    };
+        if (pcRef.current !== pc) return;
+        handledOfferGenRef.current = signalSnap.offerGeneration;
+        answerAppliedGenRef.current = 0;
+        offerPublished = true;
 
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
+        // Flush all ICE candidates gathered during setLocalDescription now that sdpOffer is stored
+        for (const ice of queuedLocalIce.splice(0, queuedLocalIce.length)) {
+          sendLocalIce(ice);
+        }
+      }
+    },
+    [sessionId, closePeerConnection, bindDataChannel],
+  );
+
+  const acceptOfferAsTechnician = useCallback(
+    async (data: LiveSessionStateRecord) => {
+      const { webrtc } = data;
+      if (!webrtc.sdpOffer) return;
+
+      closePeerConnection();
+      handledOfferGenRef.current = webrtc.offerGeneration;
+      addedRemoteIceCountRef.current = 0;
+
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      pcRef.current = pc;
+
+      let answerPublished = false;
+      const queuedLocalIce: Array<{
+        candidate: string;
+        sdpMid: string | null;
+        sdpMLineIndex: number | null;
+      }> = [];
+
+      const sendLocalIce = (ice: {
+        candidate: string;
+        sdpMid: string | null;
+        sdpMLineIndex: number | null;
+      }) => {
+        if (pcRef.current !== pc) return;
         void exchangeWebRtcSignal(sessionId, {
-          iceCandidate: {
-            candidate: event.candidate.candidate,
-            sdpMid: event.candidate.sdpMid,
-            sdpMLineIndex: event.candidate.sdpMLineIndex,
-          },
+          iceCandidate: ice,
         }).catch(() => {
           /* ignore */
         });
-      }
-    };
+      };
 
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') {
-        p2pConnectedRef.current = true;
-        setP2pVideoReady(true);
-        void exchangeWebRtcSignal(sessionId, { p2pConnected: true }).catch(
-          () => {
-            /* ignore */
-          },
+      pc.ondatachannel = (event) => {
+        if (pcRef.current !== pc) return;
+        bindDataChannel(event.channel);
+      };
+
+      pc.ontrack = (event) => {
+        if (pcRef.current !== pc) return;
+        const remoteStream =
+          event.streams[0] ?? new MediaStream([event.track]);
+        if (remoteP2pVideoRef.current) {
+          remoteP2pVideoRef.current.srcObject = remoteStream;
+          void remoteP2pVideoRef.current.play().catch(() => {
+            /* autoplay muted works in all modern browsers */
+          });
+        }
+      };
+
+      pc.onicecandidate = (event) => {
+        if (
+          pcRef.current !== pc ||
+          !event.candidate ||
+          !event.candidate.candidate
+        ) {
+          return;
+        }
+        const ice = {
+          candidate: event.candidate.candidate,
+          sdpMid: event.candidate.sdpMid,
+          sdpMLineIndex: event.candidate.sdpMLineIndex,
+        };
+        if (!answerPublished) {
+          queuedLocalIce.push(ice);
+        } else {
+          sendLocalIce(ice);
+        }
+      };
+
+      const syncTechnicianP2pState = () => {
+        if (pcRef.current !== pc) return;
+        const connected =
+          pc.connectionState === 'connected' ||
+          pc.iceConnectionState === 'connected' ||
+          pc.iceConnectionState === 'completed';
+        const failed =
+          pc.connectionState === 'failed' ||
+          pc.iceConnectionState === 'failed';
+        const disconnected =
+          pc.connectionState === 'disconnected' ||
+          pc.iceConnectionState === 'disconnected' ||
+          pc.connectionState === 'closed' ||
+          pc.iceConnectionState === 'closed';
+
+        if (connected) {
+          p2pConnectedRef.current = true;
+          const videoEl = remoteP2pVideoRef.current;
+          if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+            setP2pVideoReady(true);
+          }
+          void exchangeWebRtcSignal(sessionId, { p2pConnected: true }).catch(
+            () => {
+              /* ignore */
+            },
+          );
+        } else if (failed) {
+          closePeerConnection();
+          const now = Date.now();
+          if (now - lastRenegotiateAtRef.current >= 4_000) {
+            lastRenegotiateAtRef.current = now;
+            void exchangeWebRtcSignal(sessionId, {
+              p2pConnected: false,
+              requestRenegotiate: true,
+            }).catch(() => {
+              /* ignore */
+            });
+          }
+        } else if (disconnected) {
+          p2pConnectedRef.current = false;
+          setP2pVideoReady(false);
+        }
+      };
+
+      pc.onconnectionstatechange = syncTechnicianP2pState;
+      pc.oniceconnectionstatechange = syncTechnicianP2pState;
+
+      try {
+        await pc.setRemoteDescription(
+          new RTCSessionDescription(webrtc.sdpOffer),
         );
-      } else if (
-        pc.connectionState === 'disconnected' ||
-        pc.connectionState === 'failed'
-      ) {
-        p2pConnectedRef.current = false;
-        setP2pVideoReady(false);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+
+        if (answer.sdp && pcRef.current === pc) {
+          await exchangeWebRtcSignal(sessionId, {
+            sdpAnswer: { type: 'answer', sdp: answer.sdp },
+          });
+          if (pcRef.current !== pc) return;
+          answerPublished = true;
+
+          for (const ice of queuedLocalIce.splice(0, queuedLocalIce.length)) {
+            sendLocalIce(ice);
+          }
+        }
+      } catch {
+        // Allow retry on the next poll if handshake failed mid-way
+        if (pcRef.current === pc) {
+          closePeerConnection();
+          handledOfferGenRef.current = 0;
+        }
       }
-    };
-
-    await pc.setRemoteDescription(new RTCSessionDescription(webrtc.sdpOffer));
-    const answer = await pc.createAnswer();
-    await pc.setLocalDescription(answer);
-
-    if (answer.sdp) {
-      await exchangeWebRtcSignal(sessionId, {
-        sdpAnswer: { type: 'answer', sdp: answer.sdp },
-      });
-    }
-  }
+    },
+    [sessionId, closePeerConnection, bindDataChannel],
+  );
 
   // Poll live state & orchestrate WebRTC signaling handshake
   useEffect(() => {
     let active = true;
 
     const syncLiveAndSignaling = async () => {
+      if (syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
       try {
         const data = await getLiveSessionState(sessionId, false);
         if (!active) return;
@@ -332,7 +479,7 @@ export default function WebLiveRemoteConsole({
             while (addedRemoteIceCountRef.current < techCands.length) {
               const cand = techCands[addedRemoteIceCountRef.current];
               addedRemoteIceCountRef.current++;
-              if (cand) {
+              if (cand && cand.candidate) {
                 await pc
                   .addIceCandidate(new RTCIceCandidate(cand))
                   .catch(() => {
@@ -344,7 +491,15 @@ export default function WebLiveRemoteConsole({
         }
 
         // 2. TECHNICIAN: Receive Requester's SDP Offer & send SDP Answer + apply ICE Candidates
-        if (mode === 'technician' && data.streaming && webrtc.sdpOffer) {
+        if (mode === 'technician') {
+          if (!data.streaming || !webrtc.sdpOffer) {
+            if (pcRef.current || handledOfferGenRef.current !== 0) {
+              closePeerConnection();
+              handledOfferGenRef.current = 0;
+            }
+            return;
+          }
+
           if (
             handledOfferGenRef.current !== webrtc.offerGeneration &&
             !webrtc.sdpAnswer
@@ -357,6 +512,7 @@ export default function WebLiveRemoteConsole({
           ) {
             // Technician refreshed page after an earlier answer was already consumed -> ask Requester for fresh offer
             handledOfferGenRef.current = webrtc.offerGeneration;
+            lastRenegotiateAtRef.current = Date.now();
             await exchangeWebRtcSignal(sessionId, {
               requestRenegotiate: true,
             });
@@ -368,7 +524,7 @@ export default function WebLiveRemoteConsole({
             while (addedRemoteIceCountRef.current < reqCands.length) {
               const cand = reqCands[addedRemoteIceCountRef.current];
               addedRemoteIceCountRef.current++;
-              if (cand) {
+              if (cand && cand.candidate) {
                 await pc
                   .addIceCandidate(new RTCIceCandidate(cand))
                   .catch(() => {
@@ -380,6 +536,8 @@ export default function WebLiveRemoteConsole({
         }
       } catch {
         /* ignore transient poll error */
+      } finally {
+        syncInFlightRef.current = false;
       }
     };
 
@@ -392,7 +550,13 @@ export default function WebLiveRemoteConsole({
       active = false;
       clearInterval(timer);
     };
-  }, [sessionId, mode]);
+  }, [
+    sessionId,
+    mode,
+    closePeerConnection,
+    publishRequesterWebRtcOffer,
+    acceptOfferAsTechnician,
+  ]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -405,7 +569,7 @@ export default function WebLiveRemoteConsole({
       }
       closePeerConnection();
     };
-  }, []);
+  }, [closePeerConnection]);
 
   async function stopScreenShare() {
     if (captureTimerRef.current) {
@@ -430,13 +594,49 @@ export default function WebLiveRemoteConsole({
     }
   }
 
+  function captureAndPushFallbackFrame() {
+    if (p2pConnectedRef.current) {
+      // P2P 60 FPS stream is active -> skip JPEG CPU encoding completely!
+      return;
+    }
+    const v = localCaptureVideoRef.current;
+    const c = canvasRef.current;
+    if (!v || !c || v.readyState < 2 || v.videoWidth === 0) {
+      return;
+    }
+
+    const maxWidth = 1280;
+    const scale = Math.min(1, maxWidth / v.videoWidth);
+    const targetW = Math.round(v.videoWidth * scale);
+    const targetH = Math.round(v.videoHeight * scale);
+
+    c.width = targetW;
+    c.height = targetH;
+    const ctx2d = c.getContext('2d');
+    if (!ctx2d) return;
+
+    ctx2d.drawImage(v, 0, 0, targetW, targetH);
+    const frameDataUrl = c.toDataURL('image/jpeg', 0.62);
+
+    void pushLiveFrame(sessionId, {
+      frameDataUrl,
+      width: targetW,
+      height: targetH,
+    }).catch(() => {
+      /* ignore */
+    });
+  }
+
   async function startScreenShare() {
     if (
       !navigator.mediaDevices ||
       typeof navigator.mediaDevices.getDisplayMedia !== 'function'
     ) {
+      const hint = !window.isSecureContext
+        ? ' Trình duyệt chặn chia sẻ màn hình trên HTTP IP mạng LAN — hãy mở bằng HTTPS hoặc localhost (hoặc bật cờ chrome://flags/#unsafely-treat-insecure-origin-as-secure).'
+        : '';
       messageApi.error(
-        'Trình duyệt của bạn không hỗ trợ WebRTC getDisplayMedia.',
+        `Trình duyệt của bạn không hỗ trợ WebRTC getDisplayMedia.${hint}`,
       );
       return;
     }
@@ -470,45 +670,22 @@ export default function WebLiveRemoteConsole({
 
       await updateLiveControlSettings(sessionId, { streaming: true });
 
+      // Push an initial fallback JPEG frame immediately while WebRTC P2P handshakes
+      captureAndPushFallbackFrame();
+
       // Start true 60 FPS WebRTC P2P connection immediately
       await publishRequesterWebRtcOffer(stream);
 
       messageApi.success(
-        'Đang phát màn hình 60 FPS qua WebRTC P2P (Độ trễ cực thấp ~15–20ms)!',
+        'Đang phát màn hình 60 FPS qua WebRTC P2P (tự động dự phòng JPEG nếu mạng chặn UDP)!',
       );
 
-      // Lightweight fallback snapshot (only runs when P2P UDP is not yet connected)
+      // Lightweight fallback snapshot (only runs while P2P UDP is not connected)
+      if (captureTimerRef.current) {
+        clearInterval(captureTimerRef.current);
+      }
       captureTimerRef.current = setInterval(() => {
-        if (p2pConnectedRef.current) {
-          // P2P 60 FPS stream is active -> skip JPEG CPU encoding completely!
-          return;
-        }
-        const v = localCaptureVideoRef.current;
-        const c = canvasRef.current;
-        if (!v || !c || v.readyState < 2 || v.videoWidth === 0) {
-          return;
-        }
-
-        const maxWidth = 1280;
-        const scale = Math.min(1, maxWidth / v.videoWidth);
-        const targetW = Math.round(v.videoWidth * scale);
-        const targetH = Math.round(v.videoHeight * scale);
-
-        c.width = targetW;
-        c.height = targetH;
-        const ctx2d = c.getContext('2d');
-        if (!ctx2d) return;
-
-        ctx2d.drawImage(v, 0, 0, targetW, targetH);
-        const frameDataUrl = c.toDataURL('image/jpeg', 0.62);
-
-        void pushLiveFrame(sessionId, {
-          frameDataUrl,
-          width: targetW,
-          height: targetH,
-        }).catch(() => {
-          /* ignore */
-        });
+        captureAndPushFallbackFrame();
       }, 650);
     } catch (cause) {
       setSharingLocalScreen(false);
@@ -697,7 +874,10 @@ export default function WebLiveRemoteConsole({
   }
 
   const activePointer = fastPointer ?? live?.laserPointer ?? null;
-  const isP2pActive = p2pVideoReady || Boolean(live?.webrtc?.p2pConnected);
+  const isP2pActive =
+    mode === 'technician'
+      ? p2pVideoReady
+      : p2pVideoReady || Boolean(live?.webrtc?.p2pConnected);
 
   return (
     <Card
@@ -971,24 +1151,45 @@ export default function WebLiveRemoteConsole({
             }}
           />
 
-          {/* True 60 FPS WebRTC P2P Video Stream for Technician */}
+          {/* True 60 FPS WebRTC P2P Video Stream for Technician (kept laid out while hidden so Chromium decodes first frame) */}
           <video
             ref={remoteP2pVideoRef}
             autoPlay
             muted
             playsInline
-            style={{
-              display:
-                mode !== 'requester' && p2pVideoReady ? 'block' : 'none',
-              width: '100%',
-              height: 'auto',
-              maxHeight: expanded ? '80vh' : 480,
-              objectFit: 'contain',
-              userSelect: 'none',
+            onLoadedData={(e) => {
+              if (e.currentTarget.videoWidth > 0) {
+                p2pConnectedRef.current = true;
+                setP2pVideoReady(true);
+              }
             }}
+            onPlaying={(e) => {
+              if (e.currentTarget.videoWidth > 0) {
+                p2pConnectedRef.current = true;
+                setP2pVideoReady(true);
+              }
+            }}
+            style={
+              mode !== 'requester' && p2pVideoReady
+                ? {
+                    display: 'block',
+                    width: '100%',
+                    height: 'auto',
+                    maxHeight: expanded ? '80vh' : 480,
+                    objectFit: 'contain',
+                    userSelect: 'none',
+                  }
+                : {
+                    position: 'absolute',
+                    width: 1,
+                    height: 1,
+                    opacity: 0,
+                    pointerEvents: 'none',
+                  }
+            }
           />
 
-          {/* Fallback JPEG image when WebRTC P2P is still handshaking */}
+          {/* Fallback JPEG image while WebRTC P2P is handshaking or blocked by NAT/firewall */}
           {!sharingLocalScreen &&
             !p2pVideoReady &&
             live?.streaming &&
@@ -1006,6 +1207,29 @@ export default function WebLiveRemoteConsole({
                   display: 'block',
                 }}
               />
+            )}
+
+          {/* Connecting state when Requester started streaming and first frame/P2P is still handshaking */}
+          {!sharingLocalScreen &&
+            !p2pVideoReady &&
+            live?.streaming &&
+            !live.frameDataUrl && (
+              <div style={{ textAlign: 'center', padding: 32, color: '#94a3b8' }}>
+                <WifiOutlined style={{ fontSize: 36, color: '#38bdf8' }} />
+                <div
+                  style={{
+                    marginTop: 12,
+                    fontSize: 15,
+                    fontWeight: 600,
+                    color: '#e2e8f0',
+                  }}
+                >
+                  Đang kết nối luồng hình ảnh từ máy Người gửi...
+                </div>
+                <div style={{ marginTop: 6, fontSize: 12, color: '#64748b' }}>
+                  Hệ thống đang bắt tay WebRTC P2P và đồng bộ khung hình dự phòng.
+                </div>
+              </div>
             )}
 
           {/* Lớp phủ Tia Laser 60Hz & Hiệu ứng Click của Kỹ thuật viên */}
