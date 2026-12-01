@@ -929,7 +929,7 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       ),
     ).rejects.toThrow(ConflictException);
 
-    // Case B: Two concurrent approveSession or rejectSession calls race; the loser gets updateMany({ count: 0 })
+    // Case B: Two concurrent approveSession or rejectSession calls race; the loser hits conditional update P2025
     mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
       id: SESSION_ID,
       ticketId: TICKET_ID,
@@ -951,8 +951,8 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
         verificationStatus: 'VERIFIED',
       },
     });
-    mockPrisma.remoteSupportSession.updateMany.mockResolvedValueOnce({
-      count: 0,
+    mockPrisma.remoteSupportSession.update.mockRejectedValueOnce({
+      code: 'P2025',
     });
 
     await expect(
