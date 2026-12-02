@@ -3,7 +3,6 @@ import type {
   AdminAuditLogRecord,
   AdminCategoryRecord,
   AdminDeviceRecord,
-  AdminRustdeskConfigRecord,
   AdminSlaPolicyRecord,
   AdminUserRecord,
   DeviceVerificationStatus,
@@ -172,18 +171,7 @@ export interface UpdateAdminDevicePayload {
   label?: string;
   active?: boolean;
   verificationStatus?: DeviceVerificationStatus;
-  observedRustdeskId?: string;
   verificationMethod?: 'IN_PERSON';
-  reason?: string;
-}
-
-export interface UpdateRustdeskConfigPayload {
-  idServerHost: string;
-  relayServerHost?: string | null;
-  publicKey?: string | null;
-  approvalTtlMinutes: number;
-  clientGuideUrl?: string | null;
-  enabled: boolean;
   reason?: string;
 }
 
@@ -213,26 +201,6 @@ export async function updateAdminDevice(
     },
   );
   return result.device;
-}
-
-export async function getAdminRustdeskConfig(): Promise<AdminRustdeskConfigRecord> {
-  const result = await apiRequest<{ config: AdminRustdeskConfigRecord }>(
-    '/admin/rustdesk-config',
-  );
-  return result.config;
-}
-
-export async function updateAdminRustdeskConfig(
-  payload: UpdateRustdeskConfigPayload,
-): Promise<AdminRustdeskConfigRecord> {
-  const result = await apiRequest<{ config: AdminRustdeskConfigRecord }>(
-    '/admin/rustdesk-config',
-    {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    },
-  );
-  return result.config;
 }
 
 export async function getAdminAuditLogs(

@@ -6,7 +6,7 @@ import type {
   RemoteInputEventRecord,
   RemoteInputKind,
   RemoteSupportSessionRecord,
-  RustdeskClientConfig,
+  RemoteSupportConfig,
   TicketRemoteSupportContext,
   UserDeviceRecord,
   WebRtcIceCandidateRecord,
@@ -15,13 +15,11 @@ import type {
 
 export interface CreateDevicePayload {
   label: string;
-  rustdeskId: string;
   osName?: string;
 }
 
 export interface UpdateDevicePayload {
   label?: string;
-  rustdeskId?: string;
   osName?: string | null;
   active?: boolean;
 }
@@ -36,8 +34,8 @@ export interface RequestRemoteSessionPayload {
   requestNote?: string;
 }
 
-export async function getRustdeskClientConfig(): Promise<RustdeskClientConfig> {
-  const result = await apiRequest<{ config: RustdeskClientConfig }>(
+export async function getRemoteSupportConfig(): Promise<RemoteSupportConfig> {
+  const result = await apiRequest<{ config: RemoteSupportConfig }>(
     '/remote-support/config',
   );
   return result.config;
@@ -81,6 +79,7 @@ export async function verifyRemoteDevice(
   deviceId: string,
   payload: {
     verificationStatus: DeviceVerificationStatus;
+    verificationMethod?: 'IN_PERSON';
     reason: string;
   },
 ): Promise<UserDeviceRecord> {
@@ -251,8 +250,6 @@ export async function updateLiveControlSettings(
   sessionId: string,
   payload: {
     streaming?: boolean;
-    remoteControlEnabled?: boolean;
-    executeOnHostOs?: boolean;
   },
 ): Promise<LiveSessionStateRecord> {
   const result = await apiRequest<{ live: LiveSessionStateRecord }>(
@@ -284,8 +281,6 @@ export async function sendRemoteInput(
     kind: RemoteInputKind;
     xRatio?: number;
     yRatio?: number;
-    key?: string;
-    text?: string;
   },
 ): Promise<{ event: RemoteInputEventRecord }> {
   return apiRequest<{ event: RemoteInputEventRecord }>(

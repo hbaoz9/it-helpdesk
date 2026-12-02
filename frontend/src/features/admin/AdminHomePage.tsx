@@ -44,12 +44,10 @@ import {
   getAdminAuditLogs,
   getAdminCategories,
   getAdminDevices,
-  getAdminRustdeskConfig,
   getAdminSlaPolicies,
   getAdminUsers,
   updateAdminCategory,
   updateAdminDevice,
-  updateAdminRustdeskConfig,
   updateAdminSlaPolicy,
   updateAdminUser,
 } from '../../shared/api/admin';
@@ -58,10 +56,8 @@ import type {
   AdminAuditLogRecord,
   AdminCategoryRecord,
   AdminDeviceRecord,
-  AdminRustdeskConfigRecord,
   AdminSlaPolicyRecord,
   AdminUserRecord,
-  DeviceVerificationStatus,
   RoleCode,
   TicketPriority,
 } from '../../shared/api/types';
@@ -69,7 +65,7 @@ import { useAuth } from '../../shared/auth/useAuth';
 import '../../styles/InternalWorkspace.css';
 import './AdminWorkspace.css';
 
-type AdminSection = 'users' | 'categories' | 'sla' | 'rustdesk' | 'audit';
+type AdminSection = 'users' | 'categories' | 'sla' | 'devices' | 'audit';
 
 const ROLE_OPTIONS: ReadonlyArray<{
   value: RoleCode;
@@ -177,7 +173,7 @@ export default function AdminHomePage() {
   const activeSection: AdminSection = useMemo(() => {
     if (location.pathname.endsWith('/categories')) return 'categories';
     if (location.pathname.endsWith('/sla')) return 'sla';
-    if (location.pathname.endsWith('/rustdesk')) return 'rustdesk';
+    if (location.pathname.endsWith('/devices')) return 'devices';
     if (location.pathname.endsWith('/audit')) return 'audit';
     return 'users';
   }, [location.pathname]);
@@ -203,13 +199,11 @@ export default function AdminHomePage() {
   const [slaPolicies, setSlaPolicies] = useState<AdminSlaPolicyRecord[]>([]);
   const [slaLoading, setSlaLoading] = useState(true);
 
-  // RustDesk Devices & Server Config state
+  // Device verification state
   const [devices, setDevices] = useState<AdminDeviceRecord[]>([]);
   const [devicesLoading, setDevicesLoading] = useState(true);
-  const [rustdeskConfig, setRustdeskConfig] =
-    useState<AdminRustdeskConfigRecord | null>(null);
-  const [rustdeskSaving, setRustdeskSaving] = useState(false);
-  const [verifyingDevice, setVerifyingDevice] = useState<AdminDeviceRecord | null>(null);
+  const [verifyingDevice, setVerifyingDevice] =
+    useState<AdminDeviceRecord | null>(null);
   const [verificationSubmitting, setVerificationSubmitting] = useState(false);
 
   // Audit Logs state
@@ -237,15 +231,6 @@ export default function AdminHomePage() {
   const [editUserForm] = Form.useForm<EditUserFormValues>();
   const [categoryForm] = Form.useForm<CategoryFormValues>();
   const [slaForm] = Form.useForm<SlaFormValues>();
-  const [rustdeskForm] = Form.useForm<{
-    idServerHost: string;
-    relayServerHost?: string;
-    publicKey?: string;
-    approvalTtlMinutes: number;
-    clientGuideUrl?: string;
-    enabled: boolean;
-    reason?: string;
-  }>();
 
   const loadUsers = useCallback(async () => {
     setUsersLoading(true);
@@ -390,30 +375,16 @@ export default function AdminHomePage() {
     };
   }, []);
 
-  const loadRustdeskData = useCallback(async () => {
+  const loadDevices = useCallback(async () => {
     setDevicesLoading(true);
     try {
-      const [devList, cfg] = await Promise.all([
-        getAdminDevices(),
-        getAdminRustdeskConfig(),
-      ]);
-      setDevices(devList);
-      setRustdeskConfig(cfg);
-      rustdeskForm.setFieldsValue({
-        idServerHost: cfg.idServerHost,
-        relayServerHost: cfg.relayServerHost ?? '',
-        publicKey: cfg.publicKey ?? '',
-        approvalTtlMinutes: cfg.approvalTtlMinutes,
-        clientGuideUrl: cfg.clientGuideUrl ?? '',
-        enabled: cfg.enabled,
-        reason: '',
-      });
+      setDevices(await getAdminDevices());
     } catch {
       /* ignore */
     } finally {
       setDevicesLoading(false);
     }
-  }, [rustdeskForm]);
+  }, []);
 
   const loadAuditLogs = useCallback(async () => {
     setAuditLoading(true);
@@ -429,25 +400,11 @@ export default function AdminHomePage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      getAdminDevices(),
-      getAdminRustdeskConfig(),
-      getAdminAuditLogs(undefined, 80),
-    ])
-      .then(([devList, cfg, logs]) => {
+    Promise.all([getAdminDevices(), getAdminAuditLogs(undefined, 80)])
+      .then(([devList, logs]) => {
         if (!active) return;
         setDevices(devList);
-        setRustdeskConfig(cfg);
         setAuditLogs(logs);
-        rustdeskForm.setFieldsValue({
-          idServerHost: cfg.idServerHost,
-          relayServerHost: cfg.relayServerHost ?? '',
-          publicKey: cfg.publicKey ?? '',
-          approvalTtlMinutes: cfg.approvalTtlMinutes,
-          clientGuideUrl: cfg.clientGuideUrl ?? '',
-          enabled: cfg.enabled,
-          reason: '',
-        });
       })
       .catch(() => {
         /* ignore */
@@ -461,15 +418,15 @@ export default function AdminHomePage() {
     return () => {
       active = false;
     };
-  }, [rustdeskForm]);
+  }, []);
 
   const handleTabChange = (key: string) => {
     if (key === 'categories') {
       navigate('/admin/categories');
     } else if (key === 'sla') {
       navigate('/admin/sla');
-    } else if (key === 'rustdesk') {
-      navigate('/admin/rustdesk');
+    } else if (key === 'devices') {
+      navigate('/admin/devices');
     } else if (key === 'audit') {
       navigate('/admin/audit');
     } else {
@@ -765,9 +722,7 @@ export default function AdminHomePage() {
       title: 'Tên danh mục sự cố',
       dataIndex: 'name',
       key: 'name',
-      render: (name: string) => (
-        <span className="iw-ticket-title">{name}</span>
-      ),
+      render: (name: string) => <span className="iw-ticket-title">{name}</span>,
     },
     {
       title: 'Số Ticket liên kết',
@@ -775,9 +730,7 @@ export default function AdminHomePage() {
       key: 'ticketCount',
       width: 170,
       render: (count: number) => (
-        <Tag color={count > 0 ? 'processing' : 'default'}>
-          {count} Ticket
-        </Tag>
+        <Tag color={count > 0 ? 'processing' : 'default'}>{count} Ticket</Tag>
       ),
     },
     {
@@ -905,8 +858,8 @@ export default function AdminHomePage() {
             Bảng điều khiển Administrator
           </Typography.Title>
           <p className="adm-banner-desc">
-            Cấp phát tài khoản nội bộ, phân quyền RBAC, quản lý danh mục sự cố và
-            cấu hình chính sách cam kết SLA 24/7. Theo quy tắc BR-11,
+            Cấp phát tài khoản nội bộ, phân quyền RBAC, quản lý danh mục sự cố
+            và cấu hình chính sách cam kết SLA 24/7. Theo quy tắc BR-11,
             Administrator không mặc nhiên can thiệp nội dung Ticket.
           </p>
         </div>
@@ -942,7 +895,9 @@ export default function AdminHomePage() {
         <Col xs={24} sm={12} lg={6}>
           <div className="iw-card iw-stat">
             <div className="iw-stat-label">Tổng tài khoản nội bộ</div>
-            <div className="iw-stat-value is-cyan">{users.length} Tài khoản</div>
+            <div className="iw-stat-value is-cyan">
+              {users.length} Tài khoản
+            </div>
           </div>
         </Col>
         <Col xs={24} sm={12} lg={6}>
@@ -1074,9 +1029,9 @@ export default function AdminHomePage() {
                     />
                     <div>
                       <strong>Ràng buộc Toàn vẹn Dữ liệu:</strong> Để bảo toàn
-                      lịch sử Ticket (`ON DELETE RESTRICT`), các danh mục đã phát
-                      sinh Ticket không bị xóa vật lý khỏi Database. Khi cần
-                      ngưng sử dụng một danh mục, hãy chuyển trạng thái sang{' '}
+                      lịch sử Ticket (`ON DELETE RESTRICT`), các danh mục đã
+                      phát sinh Ticket không bị xóa vật lý khỏi Database. Khi
+                      cần ngưng sử dụng một danh mục, hãy chuyển trạng thái sang{' '}
                       <strong>Vô hiệu hóa</strong> để ẩn khỏi biểu mẫu tạo
                       Ticket mới của Requester.
                     </div>
@@ -1145,7 +1100,9 @@ export default function AdminHomePage() {
                       style={{ color: '#2563eb', fontSize: 18, marginTop: 2 }}
                     />
                     <div>
-                      <strong>Cấu hình SLA V1 (Chuẩn bị cho SLA Engine):</strong>{' '}
+                      <strong>
+                        Cấu hình SLA V1 (Chuẩn bị cho SLA Engine):
+                      </strong>{' '}
                       Thời gian SLA được tính liên tục 24/7 từ thời điểm tạo
                       Ticket dựa trên mức Priority (tính từ ma trận Impact ×
                       Urgency 3×3). Mỗi lần điều chỉnh thời hạn sẽ tăng số{' '}
@@ -1165,307 +1122,139 @@ export default function AdminHomePage() {
               ),
             },
             {
-              key: 'rustdesk',
+              key: 'devices',
               label: (
                 <span>
-                  <DesktopOutlined /> Thiết bị &amp; RustDesk ({devices.length})
+                  <DesktopOutlined /> Thiết bị hỗ trợ ({devices.length})
                 </span>
               ),
               children: (
                 <div>
-                  <div className="adm-policy-note">
-                    <DesktopOutlined
-                      style={{ color: '#2563eb', fontSize: 18, marginTop: 2 }}
-                    />
-                    <div>
-                      <strong>
-                        Quản trị Tích hợp RustDesk Server OSS (hbbs / hbbr):
-                      </strong>{' '}
-                      Chỉ lưu địa chỉ máy chủ và <strong>Public Key</strong> (
-                      <code>id_ed25519.pub</code>), tuyệt đối không lưu khóa bí
-                      mật (Private Key) hoặc mật khẩu thiết bị. Quản trị viên có
-                      thể thu hồi xác minh (<code>REVOKED</code>) hoặc vô hiệu
-                      hóa thiết bị nghi ngờ.
-                    </div>
-                  </div>
-
-                  <Row gutter={[20, 20]}>
-                    <Col xs={24} lg={10}>
-                      <div
-                        style={{
-                          padding: 16,
-                          border: '1px solid #e2e8f0',
-                          borderRadius: 10,
-                          background: '#f8fafc',
-                        }}
-                      >
-                        <Typography.Title level={5} style={{ marginTop: 0 }}>
-                          Cấu hình RustDesk Server chính (PRIMARY)
-                        </Typography.Title>
-                        <Form
-                          form={rustdeskForm}
-                          layout="vertical"
-                          onFinish={(values) => {
-                            setRustdeskSaving(true);
-                            updateAdminRustdeskConfig({
-                              idServerHost: values.idServerHost,
-                              relayServerHost: values.relayServerHost || null,
-                              publicKey: values.publicKey || null,
-                              approvalTtlMinutes: values.approvalTtlMinutes,
-                              clientGuideUrl: values.clientGuideUrl || null,
-                              enabled: values.enabled,
-                              reason: values.reason || undefined,
-                            })
-                              .then((updated) => {
-                                setRustdeskConfig(updated);
-                                messageApi.success(
-                                  'Đã lưu cấu hình RustDesk Server và ghi Audit Log.',
-                                );
-                                void loadAuditLogs();
-                              })
-                              .catch((cause: unknown) => {
-                                messageApi.error(
-                                  cause instanceof Error
-                                    ? cause.message
-                                    : 'Không thể lưu cấu hình RustDesk.',
-                                );
-                              })
-                              .finally(() => setRustdeskSaving(false));
-                          }}
-                        >
-                          <Form.Item
-                            label="ID / Rendezvous Server (hbbs)"
-                            name="idServerHost"
-                            rules={[
-                              {
-                                required: true,
-                                message: 'Vui lòng nhập địa chỉ hbbs.',
-                              },
-                            ]}
-                          >
-                            <Input placeholder="Ví dụ: 127.0.0.1:21116" />
-                          </Form.Item>
-                          <Form.Item
-                            label="Relay Server (hbbr)"
-                            name="relayServerHost"
-                          >
-                            <Input placeholder="Ví dụ: 127.0.0.1:21117" />
-                          </Form.Item>
-                          <Form.Item
-                            label="Public Key (id_ed25519.pub — Không nhập Private Key)"
-                            name="publicKey"
-                          >
-                            <Input placeholder="Public key Base64 từ container hbbs" />
-                          </Form.Item>
-                          <Form.Item
-                            label="Thời hạn hiệu lực chấp thuận (Phút: 1–120)"
-                            name="approvalTtlMinutes"
-                            rules={[{ required: true }]}
-                          >
-                            <InputNumber
-                              min={1}
-                              max={120}
-                              style={{ width: '100%' }}
-                            />
-                          </Form.Item>
-                          <Form.Item
-                            label="URL hướng dẫn cài đặt Client"
-                            name="clientGuideUrl"
-                          >
-                            <Input placeholder="https://rustdesk.com/docs/en/client/" />
-                          </Form.Item>
-                          <Form.Item
-                            label="Trạng thái tích hợp toàn hệ thống"
-                            name="enabled"
-                            valuePropName="checked"
-                          >
-                            <Switch
-                              checkedChildren="Đang bật"
-                              unCheckedChildren="Tạm tắt"
-                            />
-                          </Form.Item>
-                          <Form.Item
-                            label="Ghi chú Audit (Tùy chọn)"
-                            name="reason"
-                          >
-                            <Input placeholder="Lý do cập nhật cấu hình..." />
-                          </Form.Item>
-                          <Button
-                            type="primary"
-                            htmlType="submit"
-                            loading={rustdeskSaving}
-                          >
-                            Lưu cấu hình RustDesk Server
-                          </Button>
-                          {rustdeskConfig && (
-                            <div
-                              style={{
-                                marginTop: 8,
-                                fontSize: 12,
-                                color: '#64748b',
-                              }}
-                            >
-                              Cập nhật gần nhất:{' '}
-                              {formatDateTime(rustdeskConfig.updatedAt)}
+                  <Alert
+                    type="info"
+                    showIcon
+                    style={{ marginBottom: 16 }}
+                    message="Thiết bị tự đăng ký chưa được xác minh. Xác minh trực tiếp không xác nhận Remote Agent đã cài đặt."
+                  />
+                  <Button
+                    icon={<ReloadOutlined />}
+                    onClick={() => void loadDevices()}
+                    style={{ marginBottom: 12 }}
+                  >
+                    Làm mới
+                  </Button>
+                  <Table<AdminDeviceRecord>
+                    rowKey="id"
+                    loading={devicesLoading}
+                    dataSource={devices}
+                    pagination={{ pageSize: 8 }}
+                    columns={[
+                      {
+                        title: 'Thiết bị',
+                        key: 'device',
+                        render: (_, item) => (
+                          <>
+                            <strong>{item.label}</strong>
+                            <div className="iw-muted">
+                              {item.osName ?? 'Chưa rõ hệ điều hành'}
                             </div>
-                          )}
-                        </Form>
-                      </div>
-                    </Col>
-
-                    <Col xs={24} lg={14}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          marginBottom: 12,
-                        }}
-                      >
-                        <Typography.Title level={5} style={{ margin: 0 }}>
-                          Danh sách thiết bị đã đăng ký ({devices.length})
-                        </Typography.Title>
-                        <Button
-                          size="small"
-                          icon={<ReloadOutlined />}
-                          onClick={() => void loadRustdeskData()}
-                        >
-                          Làm mới
-                        </Button>
-                      </div>
-
-                      <Table<AdminDeviceRecord>
-                        rowKey="id"
-                        size="small"
-                        loading={devicesLoading}
-                        dataSource={devices}
-                        pagination={{ pageSize: 6, showSizeChanger: false }}
-                        columns={[
-                          {
-                            title: 'Thiết bị & RustDesk ID',
-                            key: 'device',
-                            render: (_, rec) => (
-                              <div>
-                                <strong>{rec.label}</strong>
-                                <div>
-                                  <code>ID: {rec.rustdeskId}</code>
-                                  {rec.osName && (
-                                    <span className="iw-muted">
-                                      {' '}
-                                      · {rec.osName}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            ),
-                          },
-                          {
-                            title: 'Chủ sở hữu (Requester)',
-                            key: 'owner',
-                            render: (_, rec) => (
-                              <div>
-                                <div>{rec.owner.fullName}</div>
-                                <div className="adm-user-email">
-                                  {rec.owner.email}
-                                </div>
-                              </div>
-                            ),
-                          },
-                          {
-                            title: 'Xác minh & Trạng thái',
-                            key: 'status',
-                            render: (_, rec) => (
-                              <Space direction="vertical" size={4}>
-                                <Tag
-                                  color={
-                                    rec.verificationStatus === 'VERIFIED'
-                                      ? 'success'
-                                      : rec.verificationStatus === 'REVOKED'
-                                        ? 'error'
-                                        : 'warning'
-                                  }
-                                >
-                                  {rec.verificationStatus}
-                                </Tag>
-                                <Tag color={rec.active ? 'blue' : 'default'}>
-                                  {rec.active ? 'Active' : 'Inactive'} (
-                                  {rec.sessionCount} phiên)
-                                </Tag>
-                              </Space>
-                            ),
-                          },
-                          {
-                            title: 'Thao tác Admin',
-                            key: 'actions',
-                            render: (_, rec) => (
-                              <Space wrap size={4}>
-                                <Select<DeviceVerificationStatus>
-                                  size="small"
-                                  value={rec.verificationStatus}
-                                  style={{ width: 115 }}
-                                  options={[
-                                    { value: 'VERIFIED', label: 'VERIFIED', disabled: true },
-                                    { value: 'PENDING', label: 'PENDING' },
-                                    { value: 'REVOKED', label: 'REVOKED' },
-                                  ]}
-                                  onChange={(nextStatus) => {
-                                    updateAdminDevice(rec.id, {
-                                      verificationStatus: nextStatus,
-                                      reason: `Admin chuyển trạng thái xác minh sang ${nextStatus}`,
-                                    })
-                                      .then(() => {
-                                        messageApi.success(
-                                          `Đã cập nhật trạng thái xác minh thiết bị ${rec.rustdeskId}`,
-                                        );
-                                        void loadRustdeskData();
-                                        void loadAuditLogs();
-                                      })
-                                      .catch((e: unknown) =>
-                                        messageApi.error(
-                                          e instanceof Error
-                                            ? e.message
-                                            : 'Lỗi cập nhật thiết bị',
-                                        ),
-                                      );
-                                  }}
-                                />
-                                {rec.verificationStatus !== 'VERIFIED' && rec.active && (
-                                  <Button size="small" onClick={() => setVerifyingDevice(rec)}>
-                                    Xác minh trực tiếp
-                                  </Button>
-                                )}
+                          </>
+                        ),
+                      },
+                      {
+                        title: 'Người sử dụng',
+                        key: 'owner',
+                        render: (_, item) => (
+                          <>
+                            {item.owner.fullName}
+                            <div className="iw-muted">{item.owner.email}</div>
+                          </>
+                        ),
+                      },
+                      {
+                        title: 'Trạng thái',
+                        key: 'status',
+                        render: (_, item) => (
+                          <Space>
+                            <Tag
+                              color={
+                                item.verificationStatus === 'VERIFIED'
+                                  ? 'green'
+                                  : 'orange'
+                              }
+                            >
+                              {item.verificationStatus}
+                            </Tag>
+                            <Tag>{item.active ? 'Hoạt động' : 'Đã khóa'}</Tag>
+                          </Space>
+                        ),
+                      },
+                      {
+                        title: 'Thao tác',
+                        key: 'actions',
+                        render: (_, item) => (
+                          <Space wrap>
+                            {item.active &&
+                              item.verificationStatus !== 'VERIFIED' && (
                                 <Button
                                   size="small"
-                                  danger={rec.active}
-                                  onClick={() => {
-                                    updateAdminDevice(rec.id, {
-                                      active: !rec.active,
-                                    })
-                                      .then(() => {
-                                        messageApi.success(
-                                          'Đã cập nhật trạng thái hoạt động của thiết bị.',
-                                        );
-                                        void loadRustdeskData();
-                                        void loadAuditLogs();
-                                      })
-                                      .catch((e: unknown) =>
-                                        messageApi.error(
-                                          e instanceof Error
-                                            ? e.message
-                                            : 'Lỗi cập nhật thiết bị',
-                                        ),
-                                      );
-                                  }}
+                                  onClick={() => setVerifyingDevice(item)}
                                 >
-                                  {rec.active ? 'Khóa' : 'Mở'}
+                                  Xác minh trực tiếp
                                 </Button>
-                              </Space>
-                            ),
-                          },
-                        ]}
-                      />
-                    </Col>
-                  </Row>
+                              )}
+                            {item.verificationStatus === 'VERIFIED' && (
+                              <Button
+                                size="small"
+                                danger
+                                onClick={() =>
+                                  void updateAdminDevice(item.id, {
+                                    verificationStatus: 'REVOKED',
+                                    reason:
+                                      'Administrator thu hồi xác minh thiết bị',
+                                  })
+                                    .then(() => {
+                                      void loadDevices();
+                                      void loadAuditLogs();
+                                    })
+                                    .catch((error: unknown) =>
+                                      messageApi.error(
+                                        error instanceof Error
+                                          ? error.message
+                                          : 'Không thể thu hồi',
+                                      ),
+                                    )
+                                }
+                              >
+                                Thu hồi
+                              </Button>
+                            )}
+                            <Button
+                              size="small"
+                              onClick={() =>
+                                void updateAdminDevice(item.id, {
+                                  active: !item.active,
+                                })
+                                  .then(() => {
+                                    void loadDevices();
+                                    void loadAuditLogs();
+                                  })
+                                  .catch((error: unknown) =>
+                                    messageApi.error(
+                                      error instanceof Error
+                                        ? error.message
+                                        : 'Không thể cập nhật',
+                                    ),
+                                  )
+                              }
+                            >
+                              {item.active ? 'Khóa' : 'Mở khóa'}
+                            </Button>
+                          </Space>
+                        ),
+                      },
+                    ]}
+                  />
                 </div>
               ),
             },
@@ -1484,8 +1273,7 @@ export default function AdminHomePage() {
                   >
                     <Typography.Text type="secondary">
                       Ghi nhận bất biến toàn bộ hành động quản trị tài khoản,
-                      SLA, đăng ký thiết bị và vòng đời phiên Hỗ trợ từ xa
-                      RustDesk.
+                      SLA, đăng ký thiết bị và vòng đời phiên hỗ trợ từ xa.
                     </Typography.Text>
                     <Button
                       icon={<ReloadOutlined />}
@@ -1700,31 +1488,65 @@ export default function AdminHomePage() {
         </Form>
       </Modal>
       <Modal
-        title="Xác minh RustDesk ID trực tiếp"
+        title="Xác minh thiết bị trực tiếp"
         open={Boolean(verifyingDevice)}
         onCancel={() => setVerifyingDevice(null)}
         footer={null}
         destroyOnHidden
       >
-        <Alert type="warning" showIcon message="Chỉ xác minh sau khi trực tiếp quan sát ID trên thiết bị của người dùng. SmartDesk không tự kiểm tra RustDesk client hoặc quyền điều khiển máy." style={{ marginBottom: 16 }} />
-        <Form layout="vertical" onFinish={(values: { observedRustdeskId: string; reason: string }) => {
-          if (!verifyingDevice) return;
-          setVerificationSubmitting(true);
-          void updateAdminDevice(verifyingDevice.id, {
-            verificationStatus: 'VERIFIED',
-            verificationMethod: 'IN_PERSON',
-            observedRustdeskId: values.observedRustdeskId,
-            reason: values.reason,
-          }).then(() => {
-            messageApi.success('Đã ghi nhận xác minh trực tiếp.');
-            setVerifyingDevice(null);
-            void loadRustdeskData();
-            void loadAuditLogs();
-          }).catch((error: unknown) => messageApi.error(error instanceof Error ? error.message : 'Xác minh thất bại')).finally(() => setVerificationSubmitting(false));
-        }}>
-          <Form.Item name="observedRustdeskId" label="ID quan sát trực tiếp trên thiết bị" rules={[{ required: true, message: 'Nhập RustDesk ID đã quan sát' }]}><Input autoComplete="off" /></Form.Item>
-          <Form.Item name="reason" label="Bằng chứng kiểm tra" rules={[{ required: true, min: 20, message: 'Ghi ít nhất 20 ký tự về cách và thời điểm xác minh' }]}><Input.TextArea rows={3} placeholder="Ví dụ: Đối chiếu trực tiếp trên màn hình thiết bị tại phòng IT lúc..." /></Form.Item>
-          <Button type="primary" htmlType="submit" loading={verificationSubmitting}>Ghi nhận xác minh</Button>
+        <Alert
+          type="warning"
+          showIcon
+          message="Chỉ xác minh khi đã đối chiếu người sử dụng và thiết bị trực tiếp. Trạng thái này không chứng minh Remote Agent đã cài đặt."
+          style={{ marginBottom: 16 }}
+        />
+        <Form
+          layout="vertical"
+          onFinish={(values: { reason: string }) => {
+            if (!verifyingDevice) return;
+            setVerificationSubmitting(true);
+            void updateAdminDevice(verifyingDevice.id, {
+              verificationStatus: 'VERIFIED',
+              verificationMethod: 'IN_PERSON',
+              reason: values.reason,
+            })
+              .then(() => {
+                messageApi.success('Đã ghi nhận xác minh trực tiếp.');
+                setVerifyingDevice(null);
+                void loadDevices();
+                void loadAuditLogs();
+              })
+              .catch((error: unknown) =>
+                messageApi.error(
+                  error instanceof Error ? error.message : 'Xác minh thất bại',
+                ),
+              )
+              .finally(() => setVerificationSubmitting(false));
+          }}
+        >
+          <Form.Item
+            name="reason"
+            label="Bằng chứng kiểm tra"
+            rules={[
+              {
+                required: true,
+                min: 20,
+                message: 'Ghi ít nhất 20 ký tự về cách và thời điểm xác minh',
+              },
+            ]}
+          >
+            <Input.TextArea
+              rows={3}
+              placeholder="Ví dụ: Đối chiếu trực tiếp trên màn hình thiết bị tại phòng IT lúc..."
+            />
+          </Form.Item>
+          <Button
+            type="primary"
+            htmlType="submit"
+            loading={verificationSubmitting}
+          >
+            Ghi nhận xác minh
+          </Button>
         </Form>
       </Modal>
 

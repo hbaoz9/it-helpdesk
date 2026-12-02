@@ -72,7 +72,7 @@ const icons: Record<string, ReactNode> = {
   '/admin': <TeamOutlined />,
   '/admin/categories': <UnorderedListOutlined />,
   '/admin/sla': <SettingOutlined />,
-  '/admin/rustdesk': <DesktopOutlined />,
+  '/admin/devices': <DesktopOutlined />,
   '/admin/audit': <FileSearchOutlined />,
   '/admin/assets/dashboard': <BarChartOutlined />,
   '/admin/assets': <UnorderedListOutlined />,

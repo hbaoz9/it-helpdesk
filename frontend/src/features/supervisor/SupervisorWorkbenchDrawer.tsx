@@ -386,7 +386,7 @@ export default function SupervisorWorkbenchDrawer({
             <Alert type="info" showIcon message="Ticket cũ chưa có SLA snapshot; chưa thể xác định deadline lịch sử." />
           )}
 
-          {/* Giám sát phiên Hỗ trợ từ xa RustDesk */}
+          {/* Giám sát phiên hỗ trợ từ xa */}
           <TicketRemoteSupportPanel
             ticketId={ticket.id}
             ticketStatus={ticket.status}
