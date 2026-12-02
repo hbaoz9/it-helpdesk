@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Descriptions, Input, Spin, Timeline, Typography } from 'antd';
-import { CheckOutlined } from '@ant-design/icons';
+import { Alert, Button, Descriptions, Input, Spin, Tag, Timeline, Typography } from 'antd';
+import { CheckOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   addTechnicianComment,
   addTechnicianNote,
   getAssignedTicket,
+  getTicketSla,
   getTechnicianTicketActivity,
   requestTicketInformation,
   resolveAssignedTicket,
   startAssignedTicket,
 } from '../../shared/api/tickets';
-import type { TicketActivity, TicketRecord } from '../../shared/api/types';
+import type { SlaHealthStatus, TicketActivity, TicketRecord, TicketSlaSnapshot } from '../../shared/api/types';
 import { STATUS_METADATA } from '../../shared/components/tickets/ticketMetadata';
 import { INTERNAL_PATHS } from '../../layouts/internalPaths';
 import TicketRemoteSupportPanel from '../remote-support/TicketRemoteSupportPanel';
@@ -21,11 +22,21 @@ function formatDate(value: string) {
   return new Date(value).toLocaleString('vi-VN');
 }
 
+const slaMeta: Record<SlaHealthStatus, { label: string; color: string; alertType: 'success' | 'info' | 'warning' | 'error' }> = {
+  MET: { label: 'Đạt hạn', color: 'success', alertType: 'success' },
+  ON_TRACK: { label: 'Còn thời gian', color: 'processing', alertType: 'info' },
+  AT_RISK: { label: 'Sắp quá hạn', color: 'warning', alertType: 'warning' },
+  BREACHED: { label: 'Đã quá hạn', color: 'error', alertType: 'error' },
+  EXCLUDED: { label: 'Không tính SLA', color: 'default', alertType: 'info' },
+};
+
 export default function TicketDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [ticket, setTicket] = useState<TicketRecord | null>(null);
   const [activity, setActivity] = useState<TicketActivity[]>([]);
+  const [sla, setSla] = useState<TicketSlaSnapshot | null>(null);
+  const [slaError, setSlaError] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(id));
   const [error, setError] = useState<string | null>(id ? null : 'Mã Ticket không hợp lệ.');
   const [actionError, setActionError] = useState<string | null>(null);
@@ -53,8 +64,30 @@ export default function TicketDetailPage() {
       .finally(() => {
         if (active) setLoading(false);
       });
+    void getTicketSla(id)
+      .then((snapshot) => {
+        if (active) {
+          setSla(snapshot);
+          setSlaError(null);
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setSla(null);
+          setSlaError(cause instanceof Error ? cause.message : 'Không tải được trạng thái SLA');
+        }
+      });
     return () => { active = false; };
   }, [id, revision]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setRevision((value) => value + 1);
+      }
+    }, 15_000);
+    return () => clearInterval(interval);
+  }, []);
 
   async function runAction(action: () => Promise<unknown>, clearForm?: () => void) {
     setBusy(true);
@@ -79,7 +112,14 @@ export default function TicketDetailPage() {
         <div className="tech-card" style={{ padding: 24 }}>
           <h2>Không tải được Ticket</h2>
           <p>{error ?? 'Ticket không tồn tại hoặc không được phân công cho bạn.'}</p>
-          <button className="tech-secondary-button" type="button" onClick={() => navigate(INTERNAL_PATHS.technicianTickets)}>← Công việc được giao</button>
+          <div className="tech-detail-actions">
+            <Button icon={<ReloadOutlined />} onClick={() => setRevision((value) => value + 1)}>
+              Làm mới
+            </Button>
+            <button className="tech-secondary-button" type="button" onClick={() => navigate(INTERNAL_PATHS.technicianTickets)}>
+              ← Công việc được giao
+            </button>
+          </div>
         </div>
       </main>
     );
@@ -115,7 +155,14 @@ export default function TicketDetailPage() {
             <h1>Xử lý {ticket.code}</h1>
             <p>{ticket.title}</p>
           </div>
-          <button className="tech-secondary-button" type="button" onClick={() => navigate(INTERNAL_PATHS.technicianTickets)}>← Công việc được giao</button>
+          <div className="tech-detail-actions">
+            <Button icon={<ReloadOutlined />} onClick={() => setRevision((value) => value + 1)}>
+              Làm mới
+            </Button>
+            <button className="tech-secondary-button" type="button" onClick={() => navigate(INTERNAL_PATHS.technicianTickets)}>
+              ← Công việc được giao
+            </button>
+          </div>
         </div>
       </div>
 
@@ -148,6 +195,46 @@ export default function TicketDetailPage() {
                 style={{ marginTop: 14 }}
               />
             )}
+          </section>
+
+          <section className="tech-card tech-sla-card" aria-label="Thời hạn SLA">
+            <header className="tech-card-header">
+              <h2>Thời hạn SLA</h2>
+              {sla && <Tag color={slaMeta[sla.overallStatus].color}>{slaMeta[sla.overallStatus].label}</Tag>}
+            </header>
+            <div className="tech-sla-content">
+              {sla ? (
+                <>
+                  {(sla.overallStatus === 'AT_RISK' || sla.overallStatus === 'BREACHED') && (
+                    <Alert
+                      type={slaMeta[sla.overallStatus].alertType}
+                      showIcon
+                      message={sla.overallStatus === 'BREACHED' ? 'Ticket đã quá hạn SLA' : 'Ticket sắp chạm hạn SLA'}
+                    />
+                  )}
+                  <Descriptions bordered column={{ xs: 1, sm: 2 }} size="small">
+                    <Descriptions.Item label="Phản hồi đầu tiên">
+                      <Tag color={slaMeta[sla.responseStatus].color}>{slaMeta[sla.responseStatus].label}</Tag>
+                      <div>{sla.firstResponseAt ? `Đã phản hồi ${formatDate(sla.firstResponseAt)}` : `Hạn ${formatDate(sla.responseDueAt)}`}</div>
+                    </Descriptions.Item>
+                    <Descriptions.Item label="Giải quyết">
+                      <Tag color={slaMeta[sla.resolutionStatus].color}>{slaMeta[sla.resolutionStatus].label}</Tag>
+                      <div>Hạn {formatDate(sla.resolutionDueAt)}</div>
+                    </Descriptions.Item>
+                  </Descriptions>
+                  <Typography.Text type="secondary">
+                    Mục tiêu theo chính sách lúc tạo Ticket: phản hồi {sla.responseTargetMinutes} phút, giải quyết {sla.resolutionTargetMinutes} phút.
+                  </Typography.Text>
+                </>
+              ) : (
+                <Alert
+                  type={slaError ? 'warning' : 'info'}
+                  showIcon
+                  message={slaError ? 'Không xác định được SLA' : 'Đang tải trạng thái SLA'}
+                  description={slaError ?? 'Ticket cũ có thể chưa có bản ghi SLA.'}
+                />
+              )}
+            </div>
           </section>
 
           {ticket.asset && <section className="tech-card" style={{ marginBottom: 16, padding: 18 }}>
@@ -203,11 +290,17 @@ export default function TicketDetailPage() {
             {canWork && (
               <>
                 <h3 style={{ marginTop: 18 }}>Yêu cầu bổ sung thông tin</h3>
-                <Input.TextArea aria-label="Nội dung yêu cầu bổ sung" value={informationRequest} onChange={(event) => setInformationRequest(event.target.value)} rows={3} maxLength={2000} showCount placeholder="Thông tin cần người gửi bổ sung" />
+                <div className="tech-counted-textarea">
+                  <Input.TextArea aria-label="Nội dung yêu cầu bổ sung" value={informationRequest} onChange={(event) => setInformationRequest(event.target.value)} rows={3} maxLength={2000} placeholder="Thông tin cần người gửi bổ sung" />
+                  <span className="tech-character-count">{informationRequest.length} / 2000</span>
+                </div>
                 <button className="tech-secondary-button" type="button" disabled={busy || !informationRequest.trim()} onClick={() => void runAction(() => requestTicketInformation(ticket.id, informationRequest.trim(), ticket.version), () => setInformationRequest(''))}>Yêu cầu bổ sung</button>
 
                 <h3 style={{ marginTop: 18 }}>Kết quả khắc phục</h3>
-                <Input.TextArea aria-label="Nội dung giải pháp" value={resolution} onChange={(event) => setResolution(event.target.value)} rows={4} maxLength={2000} showCount placeholder="Mô tả giải pháp đã thực hiện" />
+                <div className="tech-counted-textarea">
+                  <Input.TextArea aria-label="Nội dung giải pháp" value={resolution} onChange={(event) => setResolution(event.target.value)} rows={4} maxLength={2000} placeholder="Mô tả giải pháp đã thực hiện" />
+                  <span className="tech-character-count">{resolution.length} / 2000</span>
+                </div>
                 <button className="tech-primary-button" type="button" disabled={busy || !resolution.trim()} onClick={() => void runAction(() => resolveAssignedTicket(ticket.id, resolution.trim(), ticket.version), () => setResolution(''))}>Đánh dấu đã giải quyết</button>
               </>
             )}

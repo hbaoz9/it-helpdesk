@@ -175,19 +175,108 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
         { code: { contains: query.search, mode: 'insensitive' } },
         { title: { contains: query.search, mode: 'insensitive' } },
         { description: { contains: query.search, mode: 'insensitive' } },
+        { requester: { fullName: { contains: query.search, mode: 'insensitive' } } },
       ];
     }
 
-    return this.prisma.ticket.findMany({
+    const skip = ((query.page ?? 1) - 1) * (query.limit ?? 100);
+    const take = query.limit ?? 100;
+    const filterBySla = query.scope === 'assigned' && query.slaStatus !== undefined;
+    const tickets = await this.prisma.ticket.findMany({
       where,
       include: {
         category: true,
         requester: { select: { id: true, fullName: true } },
         assignee: { select: { id: true, fullName: true } },
+        ...(query.scope === 'assigned'
+          ? { ticketSla: { include: { slaPolicy: { select: { priority: true } } } } }
+          : {}),
       },
       orderBy: { createdAt: 'desc' },
-      skip: ((query.page ?? 1) - 1) * (query.limit ?? 100),
-      take: query.limit ?? 100,
+      // SLA status is computed from timestamps, so filter it before paginating.
+      ...(!filterBySla ? { skip, take } : {}),
+    });
+
+    if (query.scope === 'assigned') {
+      const now = new Date();
+      const assignedTickets = tickets.map(({ ticketSla, ...ticket }) => ({
+            ...ticket,
+            sla: this.hasSlaSnapshot(ticketSla)
+              ? computeTicketSla(ticket, ticketSla, now)
+              : null,
+      }));
+
+      if (query.slaStatus === undefined) return assignedTickets;
+
+      if (query.slaStatus === 'ATTENTION') {
+        const metricsFor = (ticket: (typeof assignedTickets)[number]) =>
+          ticket.sla
+            ? [
+                {
+                  status: ticket.sla.responseStatus,
+                  dueAt: ticket.sla.responseDueAt,
+                  completedAt: ticket.sla.firstResponseAt,
+                },
+                {
+                  status: ticket.sla.resolutionStatus,
+                  dueAt: ticket.sla.resolutionDueAt,
+                  completedAt: ticket.sla.resolvedAt,
+                },
+              ]
+            : [];
+        const overdueBy = (ticket: (typeof assignedTickets)[number]) =>
+          metricsFor(ticket)
+            .filter((metric) => metric.status === 'BREACHED')
+            .reduce(
+              (longest, metric) =>
+                Math.max(
+                  longest,
+                  Math.max(
+                    0,
+                    (metric.completedAt ? Date.parse(metric.completedAt) : now.getTime()) -
+                      Date.parse(metric.dueAt),
+                  ),
+                ),
+              0,
+            );
+        const timeRemaining = (ticket: (typeof assignedTickets)[number]) =>
+          metricsFor(ticket)
+            .filter((metric) => metric.status === 'AT_RISK')
+            .reduce(
+              (shortest, metric) =>
+                Math.min(shortest, Date.parse(metric.dueAt) - now.getTime()),
+              Number.POSITIVE_INFINITY,
+            );
+
+        return assignedTickets
+          .filter(
+            (ticket) =>
+              ticket.sla?.overallStatus === 'BREACHED' ||
+              ticket.sla?.overallStatus === 'AT_RISK',
+          )
+          .sort((a, b) => {
+            const aBreached = a.sla?.overallStatus === 'BREACHED';
+            const bBreached = b.sla?.overallStatus === 'BREACHED';
+            if (aBreached !== bBreached) return aBreached ? -1 : 1;
+            return aBreached
+              ? overdueBy(b) - overdueBy(a)
+              : timeRemaining(a) - timeRemaining(b);
+          })
+          .slice(skip, skip + take);
+      }
+
+      return assignedTickets
+        .filter((ticket) =>
+          query.slaStatus === 'UNKNOWN'
+            ? ticket.sla === null
+            : ticket.sla?.overallStatus === query.slaStatus,
+        )
+        .slice(skip, skip + take);
+    }
+
+    return tickets.map(({ ticketSla, ...ticket }) => {
+      void ticketSla;
+      return ticket;
     });
   }
 
@@ -230,8 +319,9 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
 
   async getTechnicianSummary(user: AuthenticatedUser) {
     this.requireTechnician(user);
-    const resolvedCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const [total, inProgress, waitingRequester, resolved, highPriority, requesterReplyActivities] = await Promise.all([
+    const now = new Date();
+    const resolvedCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const [total, inProgress, waitingRequester, resolved, highPriority, requesterReplyActivities, assignedTickets] = await Promise.all([
       this.prisma.ticket.count({ where: { assigneeId: user.id } }),
       this.prisma.ticket.count({ where: { assigneeId: user.id, status: 'IN_PROGRESS' } }),
       this.prisma.ticket.count({ where: { assigneeId: user.id, status: 'WAITING_REQUESTER' } }),
@@ -255,9 +345,35 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 100,
       }),
+      this.prisma.ticket.findMany({
+        where: { assigneeId: user.id, status: { in: OPEN_TICKET_STATUSES } },
+        select: {
+          id: true,
+          priority: true,
+          status: true,
+          createdAt: true,
+          resolvedAt: true,
+          closedAt: true,
+          ticketSla: { include: { slaPolicy: { select: { priority: true } } } },
+        },
+      }),
     ]);
     const requesterReplies = new Set(requesterReplyActivities.map((activity) => activity.ticketId)).size;
-    return { total, inProgress, waitingRequester, resolved, highPriority, requesterReplies };
+    const slaSummary = { slaAtRisk: 0, slaBreached: 0, slaUnknown: 0 };
+    for (const ticket of assignedTickets) {
+      if (!this.hasSlaSnapshot(ticket.ticketSla)) {
+        slaSummary.slaUnknown++;
+        continue;
+      }
+      const { overallStatus } = computeTicketSla(ticket, ticket.ticketSla, now);
+      if (overallStatus === 'AT_RISK') slaSummary.slaAtRisk++;
+      else if (overallStatus === 'BREACHED') slaSummary.slaBreached++;
+    }
+
+    return {
+      total, inProgress, waitingRequester, resolved, highPriority, requesterReplies,
+      ...slaSummary,
+    };
   }
 
   async getTechnicianActivity(user: AuthenticatedUser, id: string) {
@@ -283,8 +399,8 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     this.requireTechnician(user);
     await this.prisma.$transaction(async (tx) => {
       const ticket = await this.assertAssignedTicket(tx.ticket, user, id);
-      if (ticket.status !== 'ASSIGNED' && ticket.status !== 'WAITING_REQUESTER') {
-        throw new ConflictException('Only assigned or requester-waiting tickets can be started');
+      if (ticket.status !== 'ASSIGNED') {
+        throw new ConflictException('Only assigned tickets can be started');
       }
       const updated = await tx.ticket.updateMany({
         where: { id, assigneeId: user.id, status: ticket.status, version: dto.version },
