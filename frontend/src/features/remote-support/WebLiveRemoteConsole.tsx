@@ -619,6 +619,7 @@ export default function WebLiveRemoteConsole({
   }
 
   async function startScreenShare() {
+    let captureGranted = false;
     if (
       !navigator.mediaDevices ||
       typeof navigator.mediaDevices.getDisplayMedia !== 'function'
@@ -645,6 +646,7 @@ export default function WebLiveRemoteConsole({
         audio: false,
       });
 
+      captureGranted = true;
       streamRef.current = stream;
       setSharingLocalScreen(true);
 
@@ -681,11 +683,34 @@ export default function WebLiveRemoteConsole({
         captureAndPushFallbackFrame();
       }, 650);
     } catch (cause) {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
+      if (captureTimerRef.current) {
+        clearInterval(captureTimerRef.current);
+        captureTimerRef.current = null;
+      }
+      streamRef.current?.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
       streamRef.current = null;
+      if (localCaptureVideoRef.current) {
+        localCaptureVideoRef.current.srcObject = null;
+      }
       closePeerConnection();
       setSharingLocalScreen(false);
-      setConnectionError('Không thể kết nối màn hình. Bạn có thể thử lại.');
+      let rollbackFailed = false;
+      // Setup can fail after streaming=true. Revoke it and clear stale SDP/frames.
+      if (captureGranted) {
+        try {
+          await updateLiveControlSettings(sessionId, { streaming: false });
+        } catch {
+          rollbackFailed = true;
+        }
+      }
+      setConnectionError(
+        rollbackFailed
+          ? 'Không thể đồng bộ trạng thái chia sẻ. Vui lòng làm mới phiên trước khi thử lại.'
+          : 'Không thể kết nối màn hình. Bạn có thể thử lại.',
+      );
       messageApi.warning(
         cause instanceof Error
           ? `Không thể bắt đầu chia sẻ màn hình: ${cause.message}`
