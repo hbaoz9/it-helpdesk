@@ -914,6 +914,36 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
     ).rejects.toThrow(ConflictException);
   });
 
+  it('Security regression: only session participants can read live screen state', async () => {
+    mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
+      id: SESSION_ID,
+      ticketId: TICKET_ID,
+      requesterId: REQUESTER_A.id,
+      technicianId: TECH_ASSIGNED.id,
+      status: 'IN_PROGRESS',
+      approvalExpiresAt: new Date(Date.now() + 600_000),
+      ticket: { assigneeId: TECH_ASSIGNED.id },
+    });
+
+    for (const actor of [
+      SUPERVISOR_USER,
+      ADMIN_USER,
+      REQUESTER_B,
+      TECH_UNASSIGNED,
+    ]) {
+      await expect(
+        service.getLiveSessionState(actor, SESSION_ID),
+      ).rejects.toThrow(ForbiddenException);
+    }
+
+    expect(
+      (await service.getLiveSessionState(REQUESTER_A, SESSION_ID)).sessionId,
+    ).toBe(SESSION_ID);
+    expect(
+      (await service.getLiveSessionState(TECH_ASSIGNED, SESSION_ID)).sessionId,
+    ).toBe(SESSION_ID);
+  });
+
   it('10. WebRTC signaling exchanges SDP and ICE with strict role enforcement', async () => {
     mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
       id: SESSION_ID,
