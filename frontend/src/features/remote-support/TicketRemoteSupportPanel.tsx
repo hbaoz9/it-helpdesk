@@ -16,13 +16,11 @@ import {
 } from 'antd';
 import { DesktopOutlined, ReloadOutlined } from '@ant-design/icons';
 import {
-  approveRemoteSession,
   cancelRemoteSession,
   completeRemoteSession,
   createMyDevice,
   flagTicketRemoteSupport,
   getTicketRemoteSupportContext,
-  rejectRemoteSession,
   requestRemoteSession,
   startRemoteSession,
   verifyRemoteDevice,
@@ -195,11 +193,14 @@ export default function TicketRemoteSupportPanel({
         {!context.remoteConfig.enabled && (
           <Alert type="warning" showIcon message="Hỗ trợ từ xa đang tạm tắt." />
         )}
-        <Alert
-          type="info"
-          showIcon
-          message="Quyền hỗ trợ và quyền chia sẻ màn hình là hai bước riêng. Người yêu cầu có thể dừng chia sẻ bất kỳ lúc nào."
-        />
+        {context.remoteConfig.enabled && (
+          <Alert
+            type="info"
+            showIcon
+            message="Người yêu cầu cần mở SmartDesk Remote Agent trên máy được hỗ trợ"
+            description="Chấp thuận phiên, chia sẻ màn hình và cho phép điều khiển chuột/bàn phím là ba lựa chọn riêng. Kỹ thuật viên chỉ điều khiển khi người yêu cầu tự bật quyền trong Agent; tắt quyền hoặc dừng chia sẻ sẽ khóa lệnh."
+          />
+        )}
 
         {mode === 'requester' && (
           <>
@@ -207,27 +208,25 @@ export default function TicketRemoteSupportPanel({
               <Button onClick={() => setDeviceModalOpen(true)}>
                 Đăng ký thiết bị
               </Button>
-              {!active && openTicket && context.requesterDevices.length > 0 && (
+              {!active && openTicket && verified.length > 0 && (
                 <>
                   <Select
                     style={{ minWidth: 220 }}
-                    value={deviceId}
+                    value={selectedVerifiedDeviceId}
                     onChange={setDeviceId}
-                    options={context.requesterDevices
-                      .filter((device) => device.active)
-                      .map((device) => ({
+                    options={verified.map((device) => ({
                         value: device.id,
-                        label: `${device.label} · ${device.verificationStatus === 'VERIFIED' ? 'Đã xác minh' : 'Chưa xác minh'}`,
+                        label: `${device.label} · Đã xác minh`,
                       }))}
                   />
                   <Button
-                    disabled={!deviceId || busy}
+                    disabled={!selectedVerifiedDeviceId || busy}
                     onClick={() =>
                       void act(
                         () =>
                           flagTicketRemoteSupport(ticketId, {
                             remoteSupportRequested: true,
-                            preferredDeviceId: deviceId,
+                            preferredDeviceId: selectedVerifiedDeviceId,
                           }),
                         'Đã ghi nhận thiết bị cần hỗ trợ.',
                       )
@@ -241,40 +240,32 @@ export default function TicketRemoteSupportPanel({
             {context.requesterDevices.length === 0 && (
               <Empty description="Chưa có thiết bị. Đăng ký thiết bị để bắt đầu hỗ trợ từ xa." />
             )}
+            {context.requesterDevices.length > 0 && verified.length === 0 && (
+              <Alert
+                type="info"
+                showIcon
+                message="Chưa có thiết bị đủ điều kiện"
+                description="Thiết bị cần đang hoạt động và được Supervisor hoặc Administrator xác minh trước khi chọn để hỗ trợ."
+              />
+            )}
             {active?.status === 'REQUESTED' && (
               <Alert
                 type="warning"
                 showIcon
                 message={`${active.technician.fullName} đề nghị hỗ trợ thiết bị ${active.deviceLabel}`}
-                description={
-                  <Space wrap>
-                    <Button
-                      type="primary"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(
-                          () => approveRemoteSession(active.id),
-                          'Đã chấp thuận phiên hỗ trợ. Bạn vẫn cần tự cấp quyền chia sẻ màn hình.',
-                        )
-                      }
-                    >
-                      Chấp thuận
-                    </Button>
-                    <Button
-                      disabled={busy}
-                      onClick={() =>
-                        void act(
-                          () => rejectRemoteSession(active.id),
-                          'Đã từ chối phiên hỗ trợ.',
-                        )
-                      }
-                    >
-                      Từ chối
-                    </Button>
-                  </Space>
-                }
+                description="Mở SmartDesk Remote Agent trên máy này để tự chấp thuận hoặc từ chối yêu cầu."
               />
             )}
+            {active &&
+              (active.status === 'APPROVED' ||
+                active.status === 'IN_PROGRESS') && (
+                <Alert
+                  type="info"
+                  showIcon
+                  message="Phiên đã được chấp thuận"
+                  description="Chia sẻ màn hình và quyền điều khiển chỉ bật từ SmartDesk Remote Agent trên máy này. Bạn có thể tắt từng quyền hoặc dừng chia sẻ bất cứ lúc nào."
+                />
+              )}
           </>
         )}
 
@@ -339,7 +330,7 @@ export default function TicketRemoteSupportPanel({
             message="Đang chờ người yêu cầu chấp thuận."
           />
         )}
-        {canShare && mode !== 'supervisor' && (
+        {canShare && mode === 'technician' && (
           <WebLiveRemoteConsole
             sessionId={active.id}
             mode={mode}
@@ -402,9 +393,6 @@ export default function TicketRemoteSupportPanel({
                 </Button>
               </Space>
             ))}
-        <Typography.Text type="secondary">
-          Chưa hỗ trợ điều khiển trực tiếp – cần SmartDesk Remote Agent.
-        </Typography.Text>
       </Space>
 
       <Modal

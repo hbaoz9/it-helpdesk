@@ -168,7 +168,7 @@ export interface RemoteSupportConfig {
   enabled: boolean;
   screenView: 'BROWSER';
   osControl: 'AGENT_REQUIRED';
-  agentStatus: 'NOT_INTEGRATED';
+  agentStatus: 'INTEGRATED';
 }
 
 export interface UserDeviceRecord {
@@ -261,18 +261,98 @@ export interface AdminAuditLogRecord {
   ticket: { id: string; code: string; title: string } | null;
 }
 
-export type RemoteInputKind = 'LASER';
+export type RemoteInputKind =
+  | 'LASER'
+  | 'MOVE'
+  | 'CLICK'
+  | 'SCROLL'
+  | 'KEY_DOWN'
+  | 'KEY_UP'
+  | 'TYPE_TEXT';
+
+export type RemoteInputKey =
+  | 'A'
+  | 'B'
+  | 'C'
+  | 'D'
+  | 'E'
+  | 'F'
+  | 'G'
+  | 'H'
+  | 'I'
+  | 'J'
+  | 'K'
+  | 'L'
+  | 'M'
+  | 'N'
+  | 'O'
+  | 'P'
+  | 'Q'
+  | 'R'
+  | 'S'
+  | 'T'
+  | 'U'
+  | 'V'
+  | 'W'
+  | 'X'
+  | 'Y'
+  | 'Z'
+  | '0'
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9'
+  | 'ENTER'
+  | 'TAB'
+  | 'ESC'
+  | 'SPACE'
+  | 'BACKSPACE'
+  | 'DELETE'
+  | 'INSERT'
+  | 'HOME'
+  | 'END'
+  | 'PAGEUP'
+  | 'PAGEDOWN'
+  | 'ARROWUP'
+  | 'ARROWDOWN'
+  | 'ARROWLEFT'
+  | 'ARROWRIGHT'
+  | 'F1'
+  | 'F2'
+  | 'F3'
+  | 'F4'
+  | 'F5'
+  | 'F6'
+  | 'F7'
+  | 'F8'
+  | 'F9'
+  | 'F10'
+  | 'F11'
+  | 'F12';
 
 export interface RemoteInputEventRecord {
   id: string;
   kind: RemoteInputKind;
   xRatio?: number;
   yRatio?: number;
-  key?: string;
-  text?: string;
+  button?: 'LEFT' | 'RIGHT' | 'MIDDLE';
+  scrollX?: number;
+  scrollY?: number;
+  key?: RemoteInputKey;
+  textLength?: number;
   actorName: string;
   executedOnOs: boolean;
   createdAt: number;
+}
+
+export interface RemoteInputCommandRecord
+  extends Omit<RemoteInputEventRecord, 'executedOnOs'> {
+  text?: string;
 }
 
 export interface WebRtcIceCandidateRecord {
@@ -294,6 +374,7 @@ export interface WebRtcSignalSnapshotRecord {
 export interface LiveSessionStateRecord {
   sessionId: string;
   streaming: boolean;
+  remoteControlEnabled: boolean;
   frameDataUrl: string | null;
   frameWidth: number;
   frameHeight: number;
@@ -307,7 +388,7 @@ export interface LiveSessionStateRecord {
   } | null;
   webrtc: WebRtcSignalSnapshotRecord;
   recentInputs: RemoteInputEventRecord[];
-  pendingInputs: RemoteInputEventRecord[];
+  pendingInputs: RemoteInputCommandRecord[];
 }
 
 export type AssetStatus =

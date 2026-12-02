@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -22,6 +24,7 @@ import type {
   NotificationsQueryDto,
   PushLiveFrameDto,
   RejectRemoteSessionDto,
+  RemoteKeyName,
   RemoteInputKind,
   RemoteSessionsQueryDto,
   RequestRemoteSessionDto,
@@ -48,14 +51,14 @@ const OPEN_TICKET_STATUSES: TicketStatus[] = [
 ];
 
 export const SMARTDESK_CONSENT_BOUNDARY_NOTICE =
-  'Chấp thuận phiên hỗ trợ trên SmartDesk, cấp quyền chia sẻ màn hình trong trình duyệt và quyền điều khiển hệ điều hành là ba bước riêng. Điều khiển trực tiếp cần SmartDesk Remote Agent và hiện chưa khả dụng.';
+  'Chấp thuận phiên hỗ trợ, chia sẻ màn hình trong SmartDesk Remote Agent và cấp quyền điều khiển chuột/bàn phím là ba bước riêng.';
 
 export interface RemoteSupportConfigSnapshot {
   approvalTtlMinutes: number;
   enabled: boolean;
   screenView: 'BROWSER';
   osControl: 'AGENT_REQUIRED';
-  agentStatus: 'NOT_INTEGRATED';
+  agentStatus: 'INTEGRATED';
 }
 
 export interface UserDeviceSnapshot {
@@ -97,11 +100,21 @@ export interface RemoteInputEventRecord {
   kind: RemoteInputKind;
   xRatio?: number;
   yRatio?: number;
-  key?: string;
-  text?: string;
+  button?: 'LEFT' | 'RIGHT' | 'MIDDLE';
+  scrollX?: number;
+  scrollY?: number;
+  key?: RemoteKeyName;
+  textLength?: number;
   actorName: string;
   executedOnOs: boolean;
   createdAt: number;
+}
+
+export interface RemoteInputCommand extends Omit<
+  RemoteInputEventRecord,
+  'executedOnOs'
+> {
+  text?: string;
 }
 
 export interface WebRtcSignalSnapshot {
@@ -117,6 +130,7 @@ export interface WebRtcSignalSnapshot {
 export interface LiveSessionStateSnapshot {
   sessionId: string;
   streaming: boolean;
+  remoteControlEnabled: boolean;
   frameDataUrl: string | null;
   frameWidth: number;
   frameHeight: number;
@@ -130,12 +144,19 @@ export interface LiveSessionStateSnapshot {
   } | null;
   webrtc: WebRtcSignalSnapshot;
   recentInputs: RemoteInputEventRecord[];
-  pendingInputs: RemoteInputEventRecord[];
+  pendingInputs: RemoteInputCommand[];
 }
 
 @Injectable()
 export class RemoteSupportService {
   private readonly liveSessions = new Map<string, LiveSessionStateSnapshot>();
+  private readonly inputRateLimits = new Map<
+    string,
+    { windowStartedAt: number; count: number }
+  >();
+
+  private static readonly INPUTS_PER_SECOND_LIMIT = 50;
+  private static readonly PENDING_INPUTS_LIMIT = 100;
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -159,7 +180,7 @@ export class RemoteSupportService {
       enabled: settings.enabled,
       screenView: 'BROWSER',
       osControl: 'AGENT_REQUIRED',
-      agentStatus: 'NOT_INTEGRATED',
+      agentStatus: 'INTEGRATED',
     };
   }
 
@@ -298,7 +319,7 @@ export class RemoteSupportService {
       );
     }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const device = await tx.userDevice.update({
         where: { id: deviceId },
         data: {
@@ -306,8 +327,16 @@ export class RemoteSupportService {
         },
       });
 
-      // If device is revoked or returned to PENDING, cancel any active sessions on this device
+      let cancelledSessionIds: string[] = [];
       if (dto.verificationStatus !== 'VERIFIED') {
+        const sessions = await tx.remoteSupportSession.findMany({
+          where: {
+            deviceId: device.id,
+            status: { in: ACTIVE_SESSION_STATUSES },
+          },
+          select: { id: true },
+        });
+        cancelledSessionIds = sessions.map((session) => session.id);
         await tx.remoteSupportSession.updateMany({
           where: {
             deviceId: device.id,
@@ -354,10 +383,14 @@ export class RemoteSupportService {
         },
       });
 
-      return device;
+      return { device, cancelledSessionIds };
     });
 
-    return updated;
+    for (const cancelledSessionId of result.cancelledSessionIds) {
+      this.clearLiveSessionState(cancelledSessionId);
+    }
+
+    return result.device;
   }
 
   /* =========================================================================
@@ -1156,7 +1189,7 @@ export class RemoteSupportService {
       })
       .catch((error: unknown) => this.rethrowTransitionConflict(error));
 
-    this.liveSessions.delete(sessionId);
+    this.clearLiveSessionState(sessionId);
     return this.toSessionSnapshot(updated, user);
   }
 
@@ -1288,11 +1321,9 @@ export class RemoteSupportService {
       })
       .catch((error: unknown) => this.rethrowTransitionConflict(error));
 
-    this.liveSessions.delete(sessionId);
+    this.clearLiveSessionState(sessionId);
     return this.toSessionSnapshot(updated, user);
   }
-
-  /* Browser screen sharing and visual laser pointer only. No OS input bridge. */
 
   async getLiveSessionState(
     user: AuthenticatedUser,
@@ -1311,12 +1342,21 @@ export class RemoteSupportService {
 
     const isOwnerRequester =
       user.roles.includes('REQUESTER') && session.requesterId === user.id;
+    const canReceiveInputs =
+      isOwnerRequester &&
+      session.status === 'IN_PROGRESS' &&
+      state.streaming &&
+      state.remoteControlEnabled;
 
-    let pendingInputs: RemoteInputEventRecord[] = [];
-    if (isOwnerRequester && consumeInputs && state.pendingInputs.length > 0) {
-      pendingInputs = [...state.pendingInputs];
-      state.pendingInputs = [];
-    } else if (isOwnerRequester) {
+    let pendingInputs: RemoteInputCommand[] = [];
+    if (isOwnerRequester && consumeInputs) {
+      if (canReceiveInputs) {
+        pendingInputs = [...state.pendingInputs];
+        state.pendingInputs = [];
+      } else {
+        state.pendingInputs = [];
+      }
+    } else if (canReceiveInputs) {
       pendingInputs = state.pendingInputs;
     }
 
@@ -1336,26 +1376,83 @@ export class RemoteSupportService {
 
     if (session.requesterId !== user.id) {
       throw new ForbiddenException(
-        'Only the ticket Requester can grant or revoke screen sharing',
+        'Only the ticket Requester can grant or revoke live access',
       );
     }
 
     const state = this.getOrCreateLiveState(session.id);
-    if (dto.streaming !== undefined) {
-      state.streaming = dto.streaming;
-      if (!dto.streaming) {
-        state.frameDataUrl = null;
-        state.frameUpdatedAt = null;
-        state.webrtc = {
-          offerGeneration: state.webrtc.offerGeneration + 1,
-          sdpOffer: null,
-          sdpAnswer: null,
-          requesterIceCandidates: [],
-          technicianIceCandidates: [],
-          p2pConnected: false,
-          renegotiateRequested: false,
-        };
-      }
+    if (
+      dto.remoteControlEnabled === true &&
+      (session.status !== 'IN_PROGRESS' || !state.streaming)
+    ) {
+      throw new ConflictException(
+        'Start the session and share the screen before granting remote control',
+      );
+    }
+
+    const wasStreaming = state.streaming;
+    const hadRemoteControl = state.remoteControlEnabled;
+    const stoppingStream = dto.streaming === false && wasStreaming;
+    const revokingControl =
+      (dto.remoteControlEnabled === false && hadRemoteControl) ||
+      (stoppingStream && hadRemoteControl);
+
+    if (stoppingStream) {
+      state.streaming = false;
+      state.frameDataUrl = null;
+      state.frameUpdatedAt = null;
+      state.laserPointer = null;
+      state.webrtc = this.emptyWebRtcState(state.webrtc.offerGeneration + 1);
+    }
+    if (revokingControl) {
+      state.remoteControlEnabled = false;
+      state.pendingInputs = [];
+      this.inputRateLimits.delete(session.id);
+    }
+
+    if (stoppingStream) {
+      await this.writeLiveAudit(
+        session,
+        user,
+        'REMOTE_SCREEN_SHARING_STOPPED',
+        { streaming: true, remoteControlEnabled: hadRemoteControl },
+        { streaming: false, remoteControlEnabled: false },
+        'Requester stopped screen sharing',
+      );
+    }
+    if (revokingControl) {
+      await this.writeLiveAudit(
+        session,
+        user,
+        'REMOTE_CONTROL_REVOKED',
+        { streaming: wasStreaming, remoteControlEnabled: true },
+        { streaming: state.streaming, remoteControlEnabled: false },
+        'Requester revoked remote control',
+      );
+    }
+
+    if (dto.streaming === true && !wasStreaming) {
+      await this.writeLiveAudit(
+        session,
+        user,
+        'REMOTE_SCREEN_SHARING_STARTED',
+        { streaming: false, remoteControlEnabled: false },
+        { streaming: true, remoteControlEnabled: false },
+        'Requester started screen sharing',
+      );
+      state.streaming = true;
+    }
+
+    if (dto.remoteControlEnabled === true && !hadRemoteControl) {
+      await this.writeLiveAudit(
+        session,
+        user,
+        'REMOTE_CONTROL_GRANTED',
+        { streaming: true, remoteControlEnabled: false },
+        { streaming: true, remoteControlEnabled: true },
+        'Requester granted remote control',
+      );
+      state.remoteControlEnabled = true;
     }
 
     return state;
@@ -1406,16 +1503,21 @@ export class RemoteSupportService {
 
     const state = this.getOrCreateLiveState(session.id);
     const nowMs = Date.now();
-    if (dto.kind !== 'LASER') {
-      throw new ForbiddenException(
-        'OS input control requires SmartDesk Remote Agent',
+    if (session.status !== 'IN_PROGRESS') {
+      throw new ConflictException(
+        'Remote input requires an IN_PROGRESS session',
       );
     }
     if (!state.streaming) {
       throw new ConflictException('Requester is not sharing their screen');
     }
 
-    if (dto.xRatio !== undefined && dto.yRatio !== undefined) {
+    if (dto.kind === 'LASER') {
+      if (dto.xRatio === undefined || dto.yRatio === undefined) {
+        throw new BadRequestException(
+          'LASER input requires xRatio and yRatio',
+        );
+      }
       state.laserPointer = {
         xRatio: dto.xRatio,
         yRatio: dto.yRatio,
@@ -1425,15 +1527,65 @@ export class RemoteSupportService {
       };
     }
 
+    if (dto.kind !== 'LASER' && !state.remoteControlEnabled) {
+      throw new ConflictException(
+        'Requester has not enabled remote control for this session',
+      );
+    }
+
+    const rateLimit = this.inputRateLimits.get(session.id);
+    if (!rateLimit || nowMs - rateLimit.windowStartedAt >= 1000) {
+      this.inputRateLimits.set(session.id, {
+        windowStartedAt: nowMs,
+        count: 1,
+      });
+    } else if (
+      rateLimit.count >= RemoteSupportService.INPUTS_PER_SECOND_LIMIT
+    ) {
+      throw new HttpException(
+        'Remote input rate limit exceeded',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    } else {
+      rateLimit.count += 1;
+    }
+
+    if (
+      dto.kind !== 'LASER' &&
+      state.pendingInputs.length >= RemoteSupportService.PENDING_INPUTS_LIMIT
+    ) {
+      throw new HttpException(
+        'Remote input queue is full; try again shortly',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const eventRecord: RemoteInputEventRecord = {
       id: randomUUID(),
       kind: dto.kind,
       xRatio: dto.xRatio,
       yRatio: dto.yRatio,
+      ...(dto.button ? { button: dto.button } : {}),
+      ...(dto.scrollX !== undefined ? { scrollX: dto.scrollX } : {}),
+      ...(dto.scrollY !== undefined ? { scrollY: dto.scrollY } : {}),
+      ...(dto.key ? { key: dto.key } : {}),
+      ...(dto.text !== undefined ? { textLength: dto.text.length } : {}),
       actorName: user.fullName,
       executedOnOs: false,
       createdAt: nowMs,
     };
+
+    state.recentInputs = [...state.recentInputs, eventRecord].slice(-100);
+    if (dto.kind !== 'LASER') {
+      const { executedOnOs: _executedOnOs, ...command } = eventRecord;
+      state.pendingInputs = [
+        ...state.pendingInputs,
+        {
+          ...command,
+          ...(dto.text !== undefined ? { text: dto.text } : {}),
+        },
+      ];
+    }
 
     return { event: eventRecord };
   }
@@ -1457,13 +1609,18 @@ export class RemoteSupportService {
       );
     }
 
+    if (session.status !== 'IN_PROGRESS' || !state.streaming) {
+      throw new ConflictException(
+        'WebRTC signaling requires an active session with screen sharing enabled',
+      );
+    }
+
     if (dto.sdpOffer) {
       if (!isOwnerRequester) {
         throw new ForbiddenException(
           'Only the screen-sharing Requester can publish a WebRTC SDP Offer',
         );
       }
-      state.streaming = true;
       state.webrtc = {
         offerGeneration: state.webrtc.offerGeneration + 1,
         sdpOffer: dto.sdpOffer,
@@ -1518,6 +1675,7 @@ export class RemoteSupportService {
     const initial: LiveSessionStateSnapshot = {
       sessionId,
       streaming: false,
+      remoteControlEnabled: false,
       frameDataUrl: null,
       frameWidth: 1280,
       frameHeight: 720,
@@ -1539,6 +1697,49 @@ export class RemoteSupportService {
     return initial;
   }
 
+  private emptyWebRtcState(offerGeneration: number): WebRtcSignalSnapshot {
+    return {
+      offerGeneration,
+      sdpOffer: null,
+      sdpAnswer: null,
+      requesterIceCandidates: [],
+      technicianIceCandidates: [],
+      p2pConnected: false,
+      renegotiateRequested: false,
+    };
+  }
+
+  private clearLiveSessionState(sessionId: string): void {
+    this.liveSessions.delete(sessionId);
+    this.inputRateLimits.delete(sessionId);
+  }
+
+  private async writeLiveAudit(
+    session: { id: string; ticketId: string },
+    actor: AuthenticatedUser,
+    action:
+      | 'REMOTE_SCREEN_SHARING_STARTED'
+      | 'REMOTE_SCREEN_SHARING_STOPPED'
+      | 'REMOTE_CONTROL_GRANTED'
+      | 'REMOTE_CONTROL_REVOKED',
+    before: { streaming: boolean; remoteControlEnabled: boolean },
+    after: { streaming: boolean; remoteControlEnabled: boolean },
+    reason: string,
+  ): Promise<void> {
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: actor.id,
+        ticketId: session.ticketId,
+        action,
+        entityType: 'REMOTE_SUPPORT_SESSION',
+        entityId: session.id,
+        reason,
+        beforeJson: JSON.stringify(before),
+        afterJson: JSON.stringify(after),
+      },
+    });
+  }
+
   private async assertLiveSessionAccess(
     user: AuthenticatedUser,
     sessionId: string,
@@ -1554,6 +1755,13 @@ export class RemoteSupportService {
         status: true,
         approvalExpiresAt: true,
         ticket: { select: { assigneeId: true } },
+        device: {
+          select: {
+            id: true,
+            active: true,
+            verificationStatus: true,
+          },
+        },
       },
     });
 
@@ -1578,6 +1786,13 @@ export class RemoteSupportService {
     if (session.status !== 'APPROVED' && session.status !== 'IN_PROGRESS') {
       throw new ConflictException(
         `Live web remote session is only available when status is APPROVED or IN_PROGRESS (current: ${session.status})`,
+      );
+    }
+
+    if (!session.device.active || session.device.verificationStatus !== 'VERIFIED') {
+      this.clearLiveSessionState(session.id);
+      throw new ConflictException(
+        'The registered device is inactive or is no longer verified',
       );
     }
 
@@ -1737,7 +1952,7 @@ export class RemoteSupportService {
           endedAt: now,
         },
       });
-      this.liveSessions.delete(item.id);
+      this.clearLiveSessionState(item.id);
     }
   }
 

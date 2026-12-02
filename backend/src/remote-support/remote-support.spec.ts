@@ -1,4 +1,8 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+} from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -8,6 +12,7 @@ import {
   CreateDeviceDto,
   PushLiveFrameDto,
   RejectRemoteSessionDto,
+  REMOTE_KEY_NAMES,
   RequestRemoteSessionDto,
   SendRemoteInputDto,
   UpdateDeviceDto,
@@ -809,7 +814,7 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
     expect(cancelled.status).toBe('CANCELLED');
   });
 
-  it('9. Live screen requires separate sharing consent and rejects OS input', async () => {
+  it('9. Live screen and remote control require separate consent', async () => {
     mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
       id: SESSION_ID,
       ticketId: TICKET_ID,
@@ -818,6 +823,11 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
       status: 'IN_PROGRESS',
       approvalExpiresAt: new Date(Date.now() + 600_000),
       ticket: { assigneeId: TECH_ASSIGNED.id },
+      device: {
+        id: DEVICE_ID,
+        active: true,
+        verificationStatus: 'VERIFIED',
+      },
     });
 
     await expect(
@@ -861,6 +871,90 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
     );
     expect(laserRes.event.kind).toBe('LASER');
 
+    await expect(
+      service.sendRemoteInput(
+        TECH_ASSIGNED,
+        SESSION_ID,
+        SendRemoteInputDto.validate({
+          kind: 'MOVE',
+          xRatio: 0.5,
+          yRatio: 0.5,
+        }),
+      ),
+    ).rejects.toThrow(ConflictException);
+
+    await service.updateLiveControlSettings(
+      REQUESTER_A,
+      SESSION_ID,
+      UpdateLiveControlSettingsDto.validate({ remoteControlEnabled: true }),
+    );
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'REMOTE_CONTROL_GRANTED' }),
+      }),
+    );
+
+    const moveRes = await service.sendRemoteInput(
+      TECH_ASSIGNED,
+      SESSION_ID,
+      SendRemoteInputDto.validate({
+        kind: 'MOVE',
+        xRatio: 0.5,
+        yRatio: 0.5,
+      }),
+    );
+    expect(moveRes.event.kind).toBe('MOVE');
+
+    await service.sendRemoteInput(
+      TECH_ASSIGNED,
+      SESSION_ID,
+      SendRemoteInputDto.validate({
+        kind: 'TYPE_TEXT',
+        text: 'private text',
+      }),
+    );
+    const queued = await service.getLiveSessionState(
+      REQUESTER_A,
+      SESSION_ID,
+      true,
+    );
+    expect(queued.pendingInputs.map((input) => input.kind)).toEqual([
+      'MOVE',
+      'TYPE_TEXT',
+    ]);
+    expect(queued.recentInputs.at(-1)).not.toHaveProperty('text');
+    expect(queued.recentInputs.at(-1)).toHaveProperty(
+      'textLength',
+      'private text'.length,
+    );
+
+    await service.updateLiveControlSettings(
+      REQUESTER_A,
+      SESSION_ID,
+      UpdateLiveControlSettingsDto.validate({
+        remoteControlEnabled: false,
+      }),
+    );
+    await expect(
+      service.sendRemoteInput(
+        TECH_ASSIGNED,
+        SESSION_ID,
+        SendRemoteInputDto.validate({
+          kind: 'MOVE',
+          xRatio: 0.5,
+          yRatio: 0.5,
+        }),
+      ),
+    ).rejects.toThrow(ConflictException);
+
+    const stoppedControl = await service.getLiveSessionState(
+      REQUESTER_A,
+      SESSION_ID,
+      true,
+    );
+    expect(stoppedControl.remoteControlEnabled).toBe(false);
+    expect(stoppedControl.pendingInputs).toHaveLength(0);
+
     expect(() =>
       SendRemoteInputDto.validate({
         kind: 'LEFT_CLICK',
@@ -872,7 +966,7 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
     expect(() =>
       UpdateLiveControlSettingsDto.validate({
         streaming: true,
-        executeOnHostOs: true,
+        remoteControlEnabled: true,
       }),
     ).toThrow();
     await expect(
@@ -891,6 +985,16 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
       SESSION_ID,
       UpdateLiveControlSettingsDto.validate({ streaming: false }),
     );
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'REMOTE_SCREEN_SHARING_STOPPED',
+        }),
+      }),
+    );
+    expect(
+      (await service.getLiveSessionState(REQUESTER_A, SESSION_ID)).streaming,
+    ).toBe(false);
     await expect(
       service.sendRemoteInput(
         TECH_ASSIGNED,
@@ -923,6 +1027,11 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
       status: 'IN_PROGRESS',
       approvalExpiresAt: new Date(Date.now() + 600_000),
       ticket: { assigneeId: TECH_ASSIGNED.id },
+      device: {
+        id: DEVICE_ID,
+        active: true,
+        verificationStatus: 'VERIFIED',
+      },
     });
 
     for (const actor of [
@@ -944,16 +1053,181 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
     ).toBe(SESSION_ID);
   });
 
-  it('10. WebRTC signaling exchanges SDP and ICE with strict role enforcement', async () => {
+  it('limits queued control commands and revokes them when screen sharing stops', async () => {
+    mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
+      id: SESSION_ID,
+      ticketId: TICKET_ID,
+      requesterId: REQUESTER_A.id,
+      technicianId: TECH_ASSIGNED.id,
+      status: 'IN_PROGRESS',
+      ticket: { assigneeId: TECH_ASSIGNED.id },
+      device: {
+        id: DEVICE_ID,
+        active: true,
+        verificationStatus: 'VERIFIED',
+      },
+    });
+
+    await service.updateLiveControlSettings(
+      REQUESTER_A,
+      SESSION_ID,
+      UpdateLiveControlSettingsDto.validate({ streaming: true }),
+    );
+    await service.updateLiveControlSettings(
+      REQUESTER_A,
+      SESSION_ID,
+      UpdateLiveControlSettingsDto.validate({ remoteControlEnabled: true }),
+    );
+
+    for (let index = 0; index < 50; index += 1) {
+      await service.sendRemoteInput(
+        TECH_ASSIGNED,
+        SESSION_ID,
+        SendRemoteInputDto.validate({
+          kind: 'MOVE',
+          xRatio: 0.5,
+          yRatio: 0.5,
+        }),
+      );
+    }
+
+    await expect(
+      service.sendRemoteInput(
+        TECH_ASSIGNED,
+        SESSION_ID,
+        SendRemoteInputDto.validate({
+          kind: 'MOVE',
+          xRatio: 0.6,
+          yRatio: 0.6,
+        }),
+      ),
+    ).rejects.toThrow(HttpException);
+
+    await service.updateLiveControlSettings(
+      REQUESTER_A,
+      SESSION_ID,
+      UpdateLiveControlSettingsDto.validate({ streaming: false }),
+    );
+    const stopped = await service.getLiveSessionState(
+      REQUESTER_A,
+      SESSION_ID,
+      true,
+    );
+    expect(stopped.streaming).toBe(false);
+    expect(stopped.remoteControlEnabled).toBe(false);
+    expect(stopped.pendingInputs).toHaveLength(0);
+  });
+
+  it('validates the remote input allowlist and rejects text with control characters', () => {
+    expect(REMOTE_KEY_NAMES).toContain('ENTER');
+    expect(() =>
+      SendRemoteInputDto.validate({ kind: 'KEY_DOWN', key: 'META' }),
+    ).toThrow();
+    expect(() =>
+      SendRemoteInputDto.validate({
+        kind: 'TYPE_TEXT',
+        text: 'first line\nsecond line',
+      }),
+    ).toThrow();
+    expect(() =>
+      SendRemoteInputDto.validate({
+        kind: 'SCROLL',
+        xRatio: 0.5,
+        yRatio: 0.5,
+        scrollX: 0,
+        scrollY: 0,
+      }),
+    ).toThrow();
+  });
+
+  it('rejects live input before a session is IN_PROGRESS', async () => {
     mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
       id: SESSION_ID,
       ticketId: TICKET_ID,
       requesterId: REQUESTER_A.id,
       technicianId: TECH_ASSIGNED.id,
       status: 'APPROVED',
+      ticket: { assigneeId: TECH_ASSIGNED.id },
+      device: {
+        id: DEVICE_ID,
+        active: true,
+        verificationStatus: 'VERIFIED',
+      },
+    });
+
+    await expect(
+      service.sendRemoteInput(
+        TECH_ASSIGNED,
+        SESSION_ID,
+        SendRemoteInputDto.validate({
+          kind: 'LASER',
+          xRatio: 0.5,
+          yRatio: 0.5,
+        }),
+      ),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('does not grant control when the AuditLog write fails', async () => {
+    mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
+      id: SESSION_ID,
+      ticketId: TICKET_ID,
+      requesterId: REQUESTER_A.id,
+      technicianId: TECH_ASSIGNED.id,
+      status: 'IN_PROGRESS',
+      ticket: { assigneeId: TECH_ASSIGNED.id },
+      device: {
+        id: DEVICE_ID,
+        active: true,
+        verificationStatus: 'VERIFIED',
+      },
+    });
+
+    await service.updateLiveControlSettings(
+      REQUESTER_A,
+      SESSION_ID,
+      UpdateLiveControlSettingsDto.validate({ streaming: true }),
+    );
+    mockPrisma.auditLog.create.mockRejectedValueOnce(
+      new Error('AuditLog unavailable'),
+    );
+
+    await expect(
+      service.updateLiveControlSettings(
+        REQUESTER_A,
+        SESSION_ID,
+        UpdateLiveControlSettingsDto.validate({
+          remoteControlEnabled: true,
+        }),
+      ),
+    ).rejects.toThrow('AuditLog unavailable');
+
+    const live = await service.getLiveSessionState(REQUESTER_A, SESSION_ID);
+    expect(live.streaming).toBe(true);
+    expect(live.remoteControlEnabled).toBe(false);
+  });
+
+  it('10. WebRTC signaling exchanges SDP and ICE with strict role enforcement', async () => {
+    mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
+      id: SESSION_ID,
+      ticketId: TICKET_ID,
+      requesterId: REQUESTER_A.id,
+      technicianId: TECH_ASSIGNED.id,
+      status: 'IN_PROGRESS',
       approvalExpiresAt: new Date(Date.now() + 600_000),
       ticket: { assigneeId: TECH_ASSIGNED.id },
+      device: {
+        id: DEVICE_ID,
+        active: true,
+        verificationStatus: 'VERIFIED',
+      },
     });
+
+    await service.updateLiveControlSettings(
+      REQUESTER_A,
+      SESSION_ID,
+      UpdateLiveControlSettingsDto.validate({ streaming: true }),
+    );
 
     await expect(
       service.exchangeWebRtcSignal(

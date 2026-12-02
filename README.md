@@ -40,6 +40,7 @@ it-helpdesk/
 │   │   └── schema.prisma
 │   ├── prisma7.config.ts
 │   └── src/
+├── desktop-agent/        # Electron SmartDesk Remote Agent for Windows
 ├── compose.yaml
 ├── .env.example
 ├── .gitignore
@@ -188,6 +189,7 @@ Frontend:
 cd frontend
 npm run lint
 npm run build
+npm test
 ```
 
 Backend:
@@ -196,9 +198,22 @@ Backend:
 cd backend
 npm run lint
 npm run build
-npm run test -- src/auth/auth.spec.ts src/tickets/tickets.spec.ts
+npm run test -- src/remote-support/remote-support.spec.ts src/tickets/tickets.spec.ts
 npm run test:e2e -- test/app.e2e-spec.ts
 ```
+
+Desktop Agent:
+
+```powershell
+cd desktop-agent
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+`npm run package:win` tạo bộ cài Windows NSIS. Cần chạy thử Agent đã đóng gói trên Windows để xác nhận chia sẻ màn hình và điều khiển chuột/bàn phím native.
 
 Kiểm tra dependencies:
 
@@ -234,13 +249,29 @@ Endpoint cần Session và role `REQUESTER`. Giới hạn 10 lượt mỗi ngư�
 
 Requester đăng ký thiết bị bằng tên và hệ điều hành; hệ thống cấp UUID nội bộ. Thiết bị tự khai báo có trạng thái `PENDING`, không chứng minh quyền sở hữu hay sự hiện diện của SmartDesk Remote Agent. Supervisor hoặc Administrator chỉ đánh dấu `VERIFIED` sau khi đối chiếu trực tiếp người dùng và thiết bị, ghi lý do ít nhất 20 ký tự. Thao tác được ghi Audit Log. Trường kết nối và cấu hình máy chủ cũ được giữ trong cơ sở dữ liệu để bảo toàn lịch sử nhưng không dùng trong runtime mới.
 
-Quy trình: Technician được phân công gửi yêu cầu trên Ticket → Requester chấp thuận/từ chối → Technician bắt đầu → Requester chủ động cấp quyền chia sẻ màn hình trong trình duyệt → Technician xem và chỉ dẫn bằng Laser Pointer → hoàn tất với tóm tắt kết quả vào Ticket hoặc hủy. Chấp thuận phiên trong SmartDesk và quyền chia sẻ màn hình của trình duyệt là hai bước độc lập. Trình duyệt cần secure context (`localhost` hoặc HTTPS) và `getDisplayMedia`; người dùng có thể dừng chia sẻ bất kỳ lúc nào. WebRTC truyền hình ảnh trực tiếp, ảnh JPEG dự phòng khi kết nối ngang hàng chưa sẵn sàng.
+Quy trình: Technician được phân công gửi yêu cầu trên Ticket → Requester chấp thuận/từ chối trong Agent → Technician bắt đầu → Requester tự chọn và chia sẻ màn hình từ Agent → Technician xem và chỉ dẫn bằng Laser Pointer → Requester tự bật quyền điều khiển nếu cần → Technician hoàn tất với tóm tắt kết quả hoặc hủy. Chấp thuận phiên, chia sẻ màn hình và quyền điều khiển chuột/bàn phím là ba lựa chọn riêng. Requester có thể dừng chia sẻ hoặc thu hồi quyền bất kỳ lúc nào.
 
-Chưa hỗ trợ điều khiển chuột/bàn phím hệ điều hành. Backend từ chối các lệnh input ngoài `LASER` và không có OS input bridge. SmartDesk Remote Agent sẽ được phát triển và xác thực thiết bị trong task riêng; việc cài và chấp thuận quyền điều khiển hệ điều hành không được suy ra từ đăng ký thiết bị hay chấp thuận phiên web. Không mở chức năng điều khiển khi chưa có Agent thật.
+### SmartDesk Remote Agent (Windows)
 
-Hợp đồng hiện tại: `UserDevice.id` là danh tính thiết bị; `verificationStatus` thể hiện đối chiếu của IT; `RemoteSupportSession.status` gồm `REQUESTED`, `APPROVED`, `IN_PROGRESS`, `COMPLETED`, `REJECTED`, `CANCELLED`, kèm các mốc thời gian, kết quả và audit. `GET /api/v1/remote-support/config` trả `screenView: BROWSER`, `osControl: AGENT_REQUIRED`, `agentStatus: NOT_INTEGRATED` và thời hạn chấp thuận. Trạng thái Agent không được giả lập là online. Mọi API live kiểm tra trạng thái phiên trên server; phiên hết hạn, bị hủy hoặc hoàn tất không còn cho phép truyền hình hay chỉ dẫn.
+Mã Agent nằm trong `desktop-agent/`, dùng Electron + TypeScript và `@nut-tree-fork/nut-js@4.2.6`. Agent đăng nhập bằng API/Cookie SmartDesk hiện có, chỉ chọn `UserDevice.id` đang `active` và `verificationStatus: VERIFIED`, rồi lấy yêu cầu phiên thuộc đúng thiết bị. Không cần thêm bảng hay migration Prisma. Quyền điều khiển mặc định tắt; Agent chỉ thực hiện các lệnh di chuyển, bấm, cuộn, phím và gõ chữ đã giới hạn khi Requester bật quyền. Nội dung gõ không được lưu vào Audit Log. Không nhận lệnh chạy chương trình hoặc lệnh hệ điều hành.
 
-Kiểm thử thủ công: tạo Ticket và chọn thiết bị, xác minh thiết bị trực tiếp bằng Supervisor/Admin, để Technician được phân công gửi yêu cầu, đăng nhập Requester để chấp thuận và cấp quyền chia sẻ, kiểm tra màn hình/laser ở Technician, dừng chia sẻ, thử kết nối lại, hoàn tất với tóm tắt, rồi xác nhận Ticket có activity. Kiểm tra từ chối, hủy, hết hạn và quyền truy cập của người ngoài Ticket. Chưa có Desktop Agent nên kiểm thử điều khiển Windows giữa hai máy **chưa thực hiện**.
+Để chạy trên Windows 10/11, trước hết khởi động PostgreSQL, Backend và Frontend như hướng dẫn ở trên. Sau đó trong terminal riêng:
+
+```powershell
+cd desktop-agent
+npm ci
+npm run lint
+npm test
+npm run dev
+```
+
+Trong Agent nhập Backend mặc định `http://localhost:3000/api/v1` và tài khoản Requester. Khi phát hành, chỉ dùng địa chỉ Backend HTTPS; Agent từ chối HTTP cho máy chủ bên ngoài localhost. Đóng gói bộ cài Windows bằng `npm run package:win`. Kiểm tra thật trên Windows cần xác nhận native chuột/bàn phím của `nut-js`, chia sẻ màn hình Electron, WebRTC và nút dừng/thu hồi quyền; lint, build hay test tự động không thay thế bước chạy thử đó.
+
+WebRTC truyền hình ảnh trực tiếp; API `live-frame` chỉ gửi ảnh JPEG dự phòng khi kết nối trực tiếp chưa sẵn sàng. Agent hiện cấu hình STUN công cộng, chưa có TURN (máy chủ chuyển tiếp hình ảnh), nên một số mạng công ty có thể không thiết lập được WebRTC trực tiếp. Khi đó cần cấu hình TURN trước khi cam kết hoạt động qua mọi loại mạng.
+
+`GET /api/v1/remote-support/config` vẫn trả `screenView: BROWSER`, `osControl: AGENT_REQUIRED` và `agentStatus: INTEGRATED`. `agentStatus` chỉ báo phần tích hợp phần mềm đã có trong mã nguồn, **không** cho biết Agent đã cài hay đang trực tuyến trên máy nào. Các phiên, thiết bị và lịch sử tiếp tục dùng `UserDevice`, `RemoteSupportSession`, `AuditLog` hiện tại; quyền xem/điều khiển và hàng đợi lệnh live chỉ giữ trong bộ nhớ Backend, nên giai đoạn này cần chạy một tiến trình Backend. Khởi động lại Backend sẽ xóa trạng thái live; Requester phải chia sẻ và cấp quyền lại.
+
+Kiểm thử thủ công: xác minh thiết bị trực tiếp bằng Supervisor/Admin, để Technician được phân công gửi yêu cầu, chấp thuận trên Agent, bấm bắt đầu trên web, rồi chia sẻ màn hình từ Agent. Kiểm tra xem hình và Laser Pointer trên Remote Console; chỉ sau khi Requester tự bật quyền mới thử chuột, phím, cuộn và gõ. Tắt quyền khi đang giữ phím, dừng chia sẻ, ngắt mạng, đổi thiết bị khỏi `VERIFIED`, hoàn tất phiên với tóm tắt; xác nhận Agent khóa điều khiển, nhả phím đang giữ và Backend ghi Audit Log tương ứng.
 
 ## 8. Quy tắc làm việc nhóm
 
