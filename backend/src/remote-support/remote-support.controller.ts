@@ -204,7 +204,7 @@ export class RemoteSupportController {
     return { session };
   }
 
-  @Roles('REQUESTER', 'TECHNICIAN', 'SUPERVISOR')
+  @Roles('REQUESTER', 'TECHNICIAN')
   @Get('sessions/:id/live')
   async getLiveSessionState(
     @Req() request: AuthenticatedRequest,
