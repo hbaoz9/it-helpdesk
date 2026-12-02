@@ -2,6 +2,7 @@ import { apiRequest } from './client';
 import type {
   Category,
   ImpactLevel,
+  SlaHealthStatus,
   SupervisorDashboardSummary,
   SupervisorTechnicianSummary,
   TechnicianTicketSummary,
@@ -27,6 +28,7 @@ export interface TicketFilters {
   categoryId?: string;
   status?: TicketStatus;
   priority?: TicketRecord['priority'];
+  slaStatus?: SlaHealthStatus | 'ATTENTION' | 'UNKNOWN';
   search?: string;
   page?: number;
   limit?: number;

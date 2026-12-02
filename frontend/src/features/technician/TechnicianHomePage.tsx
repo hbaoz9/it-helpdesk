@@ -37,6 +37,73 @@ function statusLabel(status: TicketRecord['status']) {
   return labels[status];
 }
 
+function formatDuration(milliseconds: number) {
+  const totalMinutes = Math.max(1, Math.ceil(milliseconds / 60_000));
+  const days = Math.floor(totalMinutes / 1_440);
+  const hours = Math.floor((totalMinutes % 1_440) / 60);
+  const minutes = totalMinutes % 60;
+
+  if (days > 0) return `${days} ngày ${hours} giờ`;
+  if (hours > 0) return `${hours} giờ ${minutes} phút`;
+  return `${minutes} phút`;
+}
+
+function getSlaAlert(ticket: TicketRecord, now: number) {
+  if (!ticket.sla) return null;
+
+  const metrics = [
+    {
+      name: 'phản hồi đầu tiên',
+      status: ticket.sla.responseStatus,
+      deadline: Date.parse(ticket.sla.responseDueAt),
+      completedAt: ticket.sla.firstResponseAt
+        ? Date.parse(ticket.sla.firstResponseAt)
+        : null,
+    },
+    {
+      name: 'giải quyết',
+      status: ticket.sla.resolutionStatus,
+      deadline: Date.parse(ticket.sla.resolutionDueAt),
+      completedAt: ticket.sla.resolvedAt
+        ? Date.parse(ticket.sla.resolvedAt)
+        : null,
+    },
+  ].filter((metric) => Number.isFinite(metric.deadline));
+
+  const breached = metrics
+    .filter((metric) => metric.status === 'BREACHED')
+    .map((metric) => ({
+      ...metric,
+      elapsed: Math.max(
+        0,
+        (metric.completedAt ?? now) - metric.deadline,
+      ),
+    }))
+    .sort((a, b) => b.elapsed - a.elapsed)[0];
+
+  if (breached) {
+    return {
+      kind: 'breached' as const,
+      message: `đã trễ hạn ${breached.name}.`,
+      detail: `Đã quá hạn ${formatDuration(breached.elapsed)}.`,
+      sortBy: -breached.elapsed,
+    };
+  }
+
+  const atRisk = metrics
+    .filter((metric) => metric.status === 'AT_RISK')
+    .map((metric) => ({ ...metric, remaining: metric.deadline - now }))
+    .sort((a, b) => a.remaining - b.remaining)[0];
+
+  if (!atRisk) return null;
+  return {
+    kind: 'at-risk' as const,
+    message: 'sắp vượt SLA.',
+    detail: `Còn ${formatDuration(atRisk.remaining)} đến hạn ${atRisk.name}.`,
+    sortBy: atRisk.remaining,
+  };
+}
+
 export default function TechnicianHomePage() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -44,28 +111,88 @@ export default function TechnicianHomePage() {
   const [summary, setSummary] = useState<TechnicianTicketSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
     let active = true;
-    Promise.all([getTickets({ scope: 'assigned' }), getTechnicianSummary()])
-      .then(([result, counts]) => {
+    let inFlight = false;
+    const load = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const [result, counts] = await Promise.all([
+          getTickets({ scope: 'assigned', limit: 100 }),
+          getTechnicianSummary(),
+        ]);
         if (active) {
           setTickets(result);
           setSummary(counts);
+          setNow(Date.now());
+          setError(null);
         }
-      })
-      .catch((cause: unknown) => {
+      } catch (cause: unknown) {
         if (active) setError(cause instanceof Error ? cause.message : 'Không tải được Ticket');
-      })
-      .finally(() => {
+      } finally {
+        inFlight = false;
         if (active) setLoading(false);
-      });
-    return () => { active = false; };
+      }
+    };
+    void load();
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, 60_000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, []);
 
-  const openTickets = useMemo(
-    () => tickets.filter((ticket) => !['RESOLVED', 'CLOSED', 'REJECTED'].includes(ticket.status)).slice(0, 5),
-    [tickets],
+  const openTickets = useMemo(() => {
+    const slaOrder: Record<string, number> = {
+      BREACHED: 0,
+      AT_RISK: 1,
+      ON_TRACK: 2,
+      MET: 3,
+      EXCLUDED: 4,
+    };
+    const priorityOrder: Record<TicketRecord['priority'], number> = {
+      P1: 0,
+      P2: 1,
+      P3: 2,
+      P4: 3,
+    };
+    return tickets
+      .filter((ticket) => !['RESOLVED', 'CLOSED', 'REJECTED'].includes(ticket.status))
+      .sort((a, b) =>
+        (slaOrder[a.sla?.overallStatus ?? 'UNKNOWN'] ?? 5) -
+          (slaOrder[b.sla?.overallStatus ?? 'UNKNOWN'] ?? 5) ||
+        priorityOrder[a.priority] - priorityOrder[b.priority] ||
+        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+      )
+      .slice(0, 5);
+  }, [tickets]);
+
+  const slaAlerts = useMemo(
+    () =>
+      tickets
+        .filter((ticket) => !['RESOLVED', 'CLOSED', 'REJECTED'].includes(ticket.status))
+        .map((ticket) => ({
+          ticket,
+          alert: getSlaAlert(ticket, now),
+        }))
+        .filter(
+          (
+            item,
+          ): item is {
+            ticket: TicketRecord;
+            alert: NonNullable<ReturnType<typeof getSlaAlert>>;
+          } => item.alert !== null,
+        )
+        .sort((a, b) => {
+          if (a.alert.kind !== b.alert.kind) return a.alert.kind === 'breached' ? -1 : 1;
+          return a.alert.sortBy - b.alert.sortBy;
+        }),
+    [tickets, now],
   );
 
   const stats = [
@@ -87,11 +214,11 @@ export default function TechnicianHomePage() {
     },
     {
       label: 'Gần quá hạn',
-      value: summary?.waitingRequester ?? 0,
+      value: (summary?.slaAtRisk ?? 0) + (summary?.slaBreached ?? 0),
       caption: 'Sắp vượt SLA',
       icon: <ClockCircleOutlined />,
       tone: 'is-waiting',
-      onClick: () => navigate(`${INTERNAL_PATHS.technicianTickets}?status=WAITING_REQUESTER`),
+      onClick: () => navigate(`${INTERNAL_PATHS.technicianTickets}?slaStatus=ATTENTION`),
     },
     {
       label: 'Đã giải quyết',
@@ -104,6 +231,15 @@ export default function TechnicianHomePage() {
   ];
 
   const reminders = [
+    ...(summary?.slaUnknown
+      ? [{
+          key: 'sla-unknown',
+          title: 'Có Ticket chưa xác định được SLA',
+          detail: `${summary.slaUnknown} Ticket chưa có dữ liệu SLA đầy đủ để đánh giá hạn.`,
+          action: 'Mở danh sách Ticket',
+          onClick: () => navigate(`${INTERNAL_PATHS.technicianTickets}?slaStatus=UNKNOWN`),
+        }]
+      : []),
     ...(summary?.requesterReplies
       ? [{
           key: 'requester-replies',
@@ -197,17 +333,17 @@ export default function TechnicianHomePage() {
               </thead>
               <tbody>
                 {openTickets.map((ticket) => (
-                  <tr key={ticket.id}>
-                    <td><a className="tech-ticket-code" href={INTERNAL_PATHS.technicianTicketDetail(ticket.id)} onClick={(event) => { event.preventDefault(); navigate(INTERNAL_PATHS.technicianTicketDetail(ticket.id)); }}>{ticket.code}</a></td>
-                    <td><span className="tech-ticket-title">{ticket.title}</span><span className="tech-ticket-subtitle">{ticket.category.name}</span></td>
-                    <td><span className={priorityClass(ticket.priority)}>{ticket.priority}</span></td>
-                    <td><span className={statusClass(ticket.status)}>{statusLabel(ticket.status)}</span></td>
-                    <td>{ticket.requester.fullName}</td>
-                    <td><button className="tech-text-link" type="button" onClick={() => navigate(INTERNAL_PATHS.technicianTicketDetail(ticket.id))}>Xem chi tiết</button></td>
+                  <tr className="tech-ticket-row" key={ticket.id}>
+                    <td data-label="Mã yêu cầu"><a className="tech-ticket-code" href={INTERNAL_PATHS.technicianTicketDetail(ticket.id)} onClick={(event) => { event.preventDefault(); navigate(INTERNAL_PATHS.technicianTicketDetail(ticket.id)); }}>{ticket.code}</a></td>
+                    <td data-label="Nội dung"><span className="tech-ticket-title">{ticket.title}</span><span className="tech-ticket-subtitle">{ticket.category.name}</span></td>
+                    <td data-label="Ưu tiên"><span className={priorityClass(ticket.priority)}>{ticket.priority}</span></td>
+                    <td data-label="Trạng thái"><span className={statusClass(ticket.status)}>{statusLabel(ticket.status)}</span></td>
+                    <td data-label="Người gửi">{ticket.requester.fullName}</td>
+                    <td data-label="Thao tác"><button className="tech-text-link" type="button" onClick={() => navigate(INTERNAL_PATHS.technicianTicketDetail(ticket.id))}>Xem chi tiết</button></td>
                   </tr>
                 ))}
                 {openTickets.length === 0 && (
-                  <tr><td colSpan={6} style={{ height: 120, textAlign: 'center', color: '#94a3b8' }}>Hiện chưa có công việc đang mở.</td></tr>
+                  <tr className="tech-ticket-empty-row"><td colSpan={6} style={{ height: 120, textAlign: 'center', color: '#94a3b8' }}>Hiện chưa có công việc đang mở.</td></tr>
                 )}
               </tbody>
             </table>
@@ -222,6 +358,29 @@ export default function TechnicianHomePage() {
                 <span className="tech-badge tech-badge-waiting">{reminders.length} mục</span>
               )}
             </header>
+            {slaAlerts.length > 0 && (
+              <div className="tech-sla-alert-list" aria-label="Phiếu gần hoặc đã quá hạn">
+                {slaAlerts.slice(0, 5).map(({ ticket, alert }) => (
+                  <button
+                    className={`tech-sla-alert is-${alert.kind}`}
+                    key={ticket.id}
+                    type="button"
+                    onClick={() => navigate(INTERNAL_PATHS.technicianTicketDetail(ticket.id))}
+                  >
+                    <ClockCircleOutlined aria-hidden="true" />
+                    <span className="tech-sla-alert-copy">
+                      <span className="tech-sla-alert-heading">
+                        Phiếu <strong>{ticket.code}</strong> {alert.message}
+                      </span>
+                      <span className="tech-sla-alert-detail">
+                        <em>{alert.detail}</em>{' '}
+                        <span className="tech-sla-alert-action">Xem tiến độ</span>
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             {reminders.length > 0 ? (
               <div className="tech-checklist">
                 {reminders.map((reminder, index) => (

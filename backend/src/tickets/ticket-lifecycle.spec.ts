@@ -112,6 +112,28 @@ describe('Requester Ticket lifecycle', () => {
       });
     });
 
+    it('does not allow a Technician to start a Ticket while waiting for the Requester', async () => {
+      const findFirst = vi.fn().mockResolvedValue({
+        id: 'ticket-id',
+        status: 'WAITING_REQUESTER',
+      });
+      const updateMany = vi.fn();
+      const service = serviceWith({
+        $transaction: vi.fn((callback: (client: unknown) => unknown) => callback({
+          ticket: { findFirst, updateMany },
+        })),
+      });
+
+      await expect(
+        service.startAssignedTicket(
+          technician,
+          'ticket-id',
+          TicketActionDto.validate({ version: 3 }),
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(updateMany).not.toHaveBeenCalled();
+    });
+
     it('rejects technician activity and mutations on a Ticket not assigned to the caller', async () => {
       const findFirst = vi.fn().mockResolvedValue(null);
       const updateMany = vi.fn();

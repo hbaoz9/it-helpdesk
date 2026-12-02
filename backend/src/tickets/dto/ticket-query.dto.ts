@@ -5,6 +5,7 @@ export class TicketQueryDto {
   categoryId?: string;
   status?: string;
   priority?: string;
+  slaStatus?: 'MET' | 'ON_TRACK' | 'AT_RISK' | 'BREACHED' | 'EXCLUDED' | 'ATTENTION' | 'UNKNOWN';
   search?: string;
   page?: number;
   limit?: number;
@@ -73,6 +74,25 @@ export class TicketQueryDto {
         );
       }
       dto.priority = record.priority.trim();
+    }
+
+    if (record.slaStatus !== undefined) {
+      if (
+        typeof record.slaStatus !== 'string' ||
+        !['MET', 'ON_TRACK', 'AT_RISK', 'BREACHED', 'EXCLUDED', 'ATTENTION', 'UNKNOWN'].includes(
+          record.slaStatus.trim(),
+        )
+      ) {
+        throw new BadRequestException(
+          'Query parameter slaStatus is invalid',
+        );
+      }
+      if (dto.scope !== 'assigned') {
+        throw new BadRequestException(
+          'Query parameter slaStatus requires assigned ticket scope',
+        );
+      }
+      dto.slaStatus = record.slaStatus.trim() as TicketQueryDto['slaStatus'];
     }
 
     if (record.search !== undefined) {

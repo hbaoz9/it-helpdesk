@@ -118,15 +118,23 @@ describe('TicketsModule', () => {
         status: ' NEW ',
         page: '1',
         limit: '20',
+        scope: 'assigned',
+        slaStatus: 'AT_RISK',
       });
 
       expect(dto.categoryId).toBe('10000000-0000-4000-8000-000000000001');
       expect(dto.status).toBe('NEW');
       expect(dto.page).toBe(1);
       expect(dto.limit).toBe(20);
+      expect(dto.slaStatus).toBe('AT_RISK');
+      expect(
+        TicketQueryDto.validate({ scope: 'assigned', slaStatus: 'ATTENTION' }).slaStatus,
+      ).toBe('ATTENTION');
       expect(TicketQueryDto.validate({ scope: 'requested' }).scope).toBe('requested');
       expect(TicketQueryDto.validate({ scope: 'assigned' }).scope).toBe('assigned');
       expect(() => TicketQueryDto.validate({ scope: 'all' })).toThrow(BadRequestException);
+      expect(() => TicketQueryDto.validate({ scope: 'assigned', slaStatus: 'INVALID' })).toThrow(BadRequestException);
+      expect(() => TicketQueryDto.validate({ slaStatus: 'AT_RISK' })).toThrow(BadRequestException);
 
       expect(() => TicketQueryDto.validate({ page: '0' })).toThrow(
         BadRequestException,
@@ -207,9 +215,263 @@ describe('TicketsModule', () => {
           { code: { contains: 'printer', mode: 'insensitive' } },
           { title: { contains: 'printer', mode: 'insensitive' } },
           { description: { contains: 'printer', mode: 'insensitive' } },
+          { requester: { fullName: { contains: 'printer', mode: 'insensitive' } } },
         ],
       },
     }));
+  });
+
+  it('includes a computed SLA snapshot on assigned-ticket rows without exposing the relation', async () => {
+    const now = new Date();
+    const createdAt = new Date(now.getTime() - 9 * 60_000);
+    const findMany = vi.fn().mockResolvedValue([{
+      id: 'ticket-id',
+      code: 'INC-TEST',
+      title: 'Printer offline',
+      description: 'Printer is not responding',
+      priority: 'P2',
+      status: 'IN_PROGRESS',
+      createdAt,
+      resolvedAt: null,
+      closedAt: null,
+      category: { id: 'category-id', name: 'Hardware' },
+      requester: { id: 'requester-id', fullName: 'Requester' },
+      assignee: { id: 'tech-id', fullName: 'Tech' },
+      ticketSla: {
+        policyRevision: 1,
+        responseTargetMinutes: 10,
+        resolutionTargetMinutes: 120,
+        responseDueAt: new Date(now.getTime() + 60_000),
+        resolutionDueAt: new Date(now.getTime() + 60 * 60_000),
+        firstResponseAt: null,
+        slaPolicy: { priority: 'P2' },
+      },
+    }]);
+    prismaMock.ticket = { findMany } as unknown as PrismaService['ticket'];
+    const technician = {
+      id: 'tech-id', email: 'tech@example.com', fullName: 'Tech',
+      roles: ['TECHNICIAN' as const],
+    };
+
+    const result = await ticketsService.findAll(
+      technician,
+      TicketQueryDto.validate({ scope: 'assigned', search: 'Requester' }),
+    );
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        assigneeId: technician.id,
+        OR: expect.arrayContaining([
+          { requester: { fullName: { contains: 'Requester', mode: 'insensitive' } } },
+        ]),
+      }),
+    }));
+    expect(result[0]).toMatchObject({ sla: { overallStatus: 'AT_RISK' } });
+    expect(result[0]).not.toHaveProperty('ticketSla');
+  });
+
+  it('filters assigned tickets by computed SLA status before applying pagination', async () => {
+    const now = new Date();
+    const makeTicket = (
+      id: string,
+      createdAt: Date,
+      responseDueAt: Date,
+      ticketSla: unknown,
+    ) => ({
+      id,
+      code: id,
+      title: id,
+      description: '',
+      priority: 'P1',
+      status: 'IN_PROGRESS',
+      createdAt,
+      resolvedAt: null,
+      closedAt: null,
+      category: { id: 'category-id', name: 'Hardware' },
+      requester: { id: 'requester-id', fullName: 'Requester' },
+      assignee: { id: 'tech-id', fullName: 'Tech' },
+      ticketSla: ticketSla
+        ? {
+            policyRevision: 1,
+            responseTargetMinutes: 10,
+            resolutionTargetMinutes: 120,
+            responseDueAt,
+            resolutionDueAt: new Date(now.getTime() + 60 * 60_000),
+            firstResponseAt: null,
+            slaPolicy: { priority: 'P1' },
+          }
+        : null,
+    });
+    const findMany = vi.fn().mockResolvedValue([
+      makeTicket(
+        'at-risk-newer',
+        new Date(now.getTime() - 8 * 60_000),
+        new Date(now.getTime() + 2 * 60_000),
+        true,
+      ),
+      makeTicket(
+        'breached',
+        new Date(now.getTime() - 11 * 60_000),
+        new Date(now.getTime() - 60_000),
+        true,
+      ),
+      makeTicket(
+        'at-risk-older',
+        new Date(now.getTime() - 9 * 60_000),
+        new Date(now.getTime() + 60_000),
+        true,
+      ),
+      makeTicket('unknown', now, new Date(now), null),
+    ]);
+    prismaMock.ticket = { findMany } as unknown as PrismaService['ticket'];
+    const technician = {
+      id: 'tech-id', email: 'tech@example.com', fullName: 'Tech',
+      roles: ['TECHNICIAN' as const],
+    };
+
+    const result = await ticketsService.findAll(
+      technician,
+      TicketQueryDto.validate({
+        scope: 'assigned',
+        slaStatus: 'AT_RISK',
+        page: '2',
+        limit: '1',
+      }),
+    );
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { assigneeId: technician.id },
+    }));
+    expect(findMany.mock.calls[0]?.[0]).not.toHaveProperty('skip');
+    expect(findMany.mock.calls[0]?.[0]).not.toHaveProperty('take');
+    expect(result.map((ticket) => ticket.id)).toEqual(['at-risk-older']);
+  });
+
+  it('orders attention tickets by longest overdue first, then nearest deadline', async () => {
+    const now = new Date();
+    const makeTicket = (id: string, createdAt: Date, responseDueAt: Date) => ({
+      id,
+      code: id,
+      title: id,
+      description: '',
+      priority: 'P1',
+      status: 'IN_PROGRESS',
+      createdAt,
+      resolvedAt: null,
+      closedAt: null,
+      category: { id: 'category-id', name: 'Hardware' },
+      requester: { id: 'requester-id', fullName: 'Requester' },
+      assignee: { id: 'tech-id', fullName: 'Tech' },
+      ticketSla: {
+        policyRevision: 1,
+        responseTargetMinutes: 10,
+        resolutionTargetMinutes: 120,
+        responseDueAt,
+        resolutionDueAt: new Date(now.getTime() + 60 * 60_000),
+        firstResponseAt: null,
+        slaPolicy: { priority: 'P1' },
+      },
+    });
+    const findMany = vi.fn().mockResolvedValue([
+      makeTicket(
+        'at-risk-later',
+        new Date(now.getTime() - 8.5 * 60_000),
+        new Date(now.getTime() + 90_000),
+      ),
+      makeTicket(
+        'overdue-shorter',
+        new Date(now.getTime() - 12 * 60_000),
+        new Date(now.getTime() - 2 * 60_000),
+      ),
+      makeTicket(
+        'at-risk-sooner',
+        new Date(now.getTime() - 9.75 * 60_000),
+        new Date(now.getTime() + 15_000),
+      ),
+      makeTicket(
+        'overdue-longer',
+        new Date(now.getTime() - 16 * 60_000),
+        new Date(now.getTime() - 6 * 60_000),
+      ),
+    ]);
+    prismaMock.ticket = { findMany } as unknown as PrismaService['ticket'];
+    const technician = {
+      id: 'tech-id', email: 'tech@example.com', fullName: 'Tech',
+      roles: ['TECHNICIAN' as const],
+    };
+
+    const result = await ticketsService.findAll(
+      technician,
+      TicketQueryDto.validate({
+        scope: 'assigned',
+        slaStatus: 'ATTENTION',
+        limit: '10',
+      }),
+    );
+
+    expect(result.map((ticket) => ticket.id)).toEqual([
+      'overdue-longer',
+      'overdue-shorter',
+      'at-risk-sooner',
+      'at-risk-later',
+    ]);
+  });
+
+  it('counts assigned tickets that are at risk, breached, or missing an SLA snapshot', async () => {
+    const now = new Date();
+    const makeTicket = (id: string, createdAt: Date, ticketSla: unknown) => ({
+      id,
+      priority: 'P1',
+      status: 'IN_PROGRESS',
+      createdAt,
+      resolvedAt: null,
+      closedAt: null,
+      ticketSla,
+    });
+    const findMany = vi.fn().mockResolvedValue([
+      makeTicket(
+        'at-risk',
+        new Date(now.getTime() - 9 * 60_000),
+        {
+          policyRevision: 1,
+          responseTargetMinutes: 10,
+          resolutionTargetMinutes: 120,
+          responseDueAt: new Date(now.getTime() + 60_000),
+          resolutionDueAt: new Date(now.getTime() + 60 * 60_000),
+          firstResponseAt: null,
+          slaPolicy: { priority: 'P1' },
+        },
+      ),
+      makeTicket(
+        'breached',
+        new Date(now.getTime() - 11 * 60_000),
+        {
+          policyRevision: 1,
+          responseTargetMinutes: 10,
+          resolutionTargetMinutes: 120,
+          responseDueAt: new Date(now.getTime() - 60_000),
+          resolutionDueAt: new Date(now.getTime() + 60 * 60_000),
+          firstResponseAt: null,
+          slaPolicy: { priority: 'P1' },
+        },
+      ),
+      makeTicket('unknown', now, null),
+    ]);
+    const count = vi.fn().mockResolvedValue(0);
+    prismaMock.ticket = { count, findMany } as unknown as PrismaService['ticket'];
+    prismaMock.ticketActivity = {
+      findMany: vi.fn().mockResolvedValue([]),
+    } as unknown as PrismaService['ticketActivity'];
+    const technician = {
+      id: 'tech-id', email: 'tech@example.com', fullName: 'Tech',
+      roles: ['TECHNICIAN' as const],
+    };
+
+    await expect(ticketsService.getTechnicianSummary(technician)).resolves.toMatchObject({
+      slaAtRisk: 1,
+      slaBreached: 1,
+      slaUnknown: 1,
+    });
   });
 
   it('restricts Ticket detail to the granted role scopes', async () => {
