@@ -230,11 +230,17 @@ Endpoint cần Session và role `REQUESTER`. Giới hạn 10 lượt mỗi ngư�
 
 **Sai mật khẩu PostgreSQL:** Với volume đã có dữ liệu, thay đổi `POSTGRES_PASSWORD` trong `.env` không tự đổi mật khẩu tài khoản hiện tại trong database.
 
-### RustDesk Remote Support (PR #19)
+### SmartDesk Web Remote Support
 
-Remote Support mặc định tắt. Administrator chỉ bật sau khi cấu hình RustDesk server/client thật và kiểm tra kết nối. Thiết bị do Requester tự khai báo có trạng thái `PENDING`; việc nhập ID không chứng minh quyền sở hữu hoặc khả năng kết nối. Administrator phải quan sát ID trực tiếp trên thiết bị, nhập lại ID và ghi bằng chứng (ít nhất 20 ký tự) trước khi đánh dấu `VERIFIED`. Nếu Requester đổi ID, thiết bị trở lại `PENDING`. Tất cả thao tác xác minh được ghi Audit Log.
+Requester đăng ký thiết bị bằng tên và hệ điều hành; hệ thống cấp UUID nội bộ. Thiết bị tự khai báo có trạng thái `PENDING`, không chứng minh quyền sở hữu hay sự hiện diện của SmartDesk Remote Agent. Supervisor hoặc Administrator chỉ đánh dấu `VERIFIED` sau khi đối chiếu trực tiếp người dùng và thiết bị, ghi lý do ít nhất 20 ký tự. Thao tác được ghi Audit Log. Trường kết nối và cấu hình máy chủ cũ được giữ trong cơ sở dữ liệu để bảo toàn lịch sử nhưng không dùng trong runtime mới.
 
-Chấp thuận trên SmartDesk chỉ cho phép quy trình yêu cầu phiên và hiển thị ID cho Technician đang phụ trách Ticket trong thời hạn chấp thuận. Quyền điều khiển máy và sự đồng ý cuối cùng do RustDesk client/host thực thi. Không bật unattended access, không tự cấp mật khẩu. Chưa có kiểm thử kết nối giữa hai thiết bị thật thì chỉ coi API/workflow đã được kiểm tra, không coi Remote Support hoàn chỉnh.
+Quy trình: Technician được phân công gửi yêu cầu trên Ticket → Requester chấp thuận/từ chối → Technician bắt đầu → Requester chủ động cấp quyền chia sẻ màn hình trong trình duyệt → Technician xem và chỉ dẫn bằng Laser Pointer → hoàn tất với tóm tắt kết quả vào Ticket hoặc hủy. Chấp thuận phiên trong SmartDesk và quyền chia sẻ màn hình của trình duyệt là hai bước độc lập. Trình duyệt cần secure context (`localhost` hoặc HTTPS) và `getDisplayMedia`; người dùng có thể dừng chia sẻ bất kỳ lúc nào. WebRTC truyền hình ảnh trực tiếp, ảnh JPEG dự phòng khi kết nối ngang hàng chưa sẵn sàng.
+
+Chưa hỗ trợ điều khiển chuột/bàn phím hệ điều hành. Backend từ chối các lệnh input ngoài `LASER` và không có OS input bridge. SmartDesk Remote Agent sẽ được phát triển và xác thực thiết bị trong task riêng; việc cài và chấp thuận quyền điều khiển hệ điều hành không được suy ra từ đăng ký thiết bị hay chấp thuận phiên web. Không mở chức năng điều khiển khi chưa có Agent thật.
+
+Hợp đồng hiện tại: `UserDevice.id` là danh tính thiết bị; `verificationStatus` thể hiện đối chiếu của IT; `RemoteSupportSession.status` gồm `REQUESTED`, `APPROVED`, `IN_PROGRESS`, `COMPLETED`, `REJECTED`, `CANCELLED`, kèm các mốc thời gian, kết quả và audit. `GET /api/v1/remote-support/config` trả `screenView: BROWSER`, `osControl: AGENT_REQUIRED`, `agentStatus: NOT_INTEGRATED` và thời hạn chấp thuận. Trạng thái Agent không được giả lập là online. Mọi API live kiểm tra trạng thái phiên trên server; phiên hết hạn, bị hủy hoặc hoàn tất không còn cho phép truyền hình hay chỉ dẫn.
+
+Kiểm thử thủ công: tạo Ticket và chọn thiết bị, xác minh thiết bị trực tiếp bằng Supervisor/Admin, để Technician được phân công gửi yêu cầu, đăng nhập Requester để chấp thuận và cấp quyền chia sẻ, kiểm tra màn hình/laser ở Technician, dừng chia sẻ, thử kết nối lại, hoàn tất với tóm tắt, rồi xác nhận Ticket có activity. Kiểm tra từ chối, hủy, hết hạn và quyền truy cập của người ngoài Ticket. Chưa có Desktop Agent nên kiểm thử điều khiển Windows giữa hai máy **chưa thực hiện**.
 
 ## 8. Quy tắc làm việc nhóm
 

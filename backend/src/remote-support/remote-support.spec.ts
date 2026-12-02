@@ -1,7 +1,4 @@
-import {
-  ConflictException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -72,21 +69,17 @@ const TICKET_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const DEVICE_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const SESSION_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
-describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Concurrency & Audit)', () => {
+describe('RemoteSupportService (consent, device verification, concurrency and audit)', () => {
   let service: RemoteSupportService;
   let mockPrisma: Record<string, any>;
 
   beforeEach(() => {
     mockPrisma = {
-      rustdeskServerConfig: {
+      remoteSupportSettings: {
         findUnique: vi.fn().mockResolvedValue({
           id: 'cfg-1',
           singletonKey: 'PRIMARY',
-          idServerHost: '127.0.0.1:21116',
-          relayServerHost: '127.0.0.1:21117',
-          publicKey: 'PUB_KEY_DEMO',
           approvalTtlMinutes: 15,
-          clientGuideUrl: 'https://rustdesk.com/docs/en/client/',
           enabled: true,
         }),
         create: vi.fn(),
@@ -133,14 +126,11 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
     service = new RemoteSupportService(mockPrisma as unknown as PrismaService);
   });
 
-  it('1. Self-declared device registration starts as PENDING (unverified) and resets to PENDING if rustdeskId is changed; Supervisor/Admin can verify ownership', async () => {
+  it('1. Self-declared device starts PENDING and Supervisor can verify ownership', async () => {
     const dto = CreateDeviceDto.validate({
       label: 'Laptop Phòng Kế Toán',
-      rustdeskId: '123 456 789',
       osName: 'Windows 11',
     });
-
-    expect(dto.rustdeskId).toBe('123456789');
 
     mockPrisma.userDevice.create.mockImplementation(async ({ data }: any) => ({
       id: DEVICE_ID,
@@ -150,7 +140,7 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
     }));
 
     const created = await service.createMyDevice(REQUESTER_A, dto);
-    expect(created.rustdeskId).toBe('123456789');
+    expect(created.id).toBe(DEVICE_ID);
     expect(created.verificationStatus).toBe('PENDING');
 
     // Technician CANNOT request a remote session on a PENDING (unverified) device
@@ -179,7 +169,8 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
         DEVICE_ID,
         VerifyDeviceDto.validate({
           verificationStatus: 'VERIFIED',
-          reason: 'Tự xác minh',
+          verificationMethod: 'IN_PERSON',
+          reason: 'Tôi đã trực tiếp đối chiếu người dùng và thiết bị này',
         }),
       ),
     ).rejects.toThrow(ForbiddenException);
@@ -196,103 +187,145 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       DEVICE_ID,
       VerifyDeviceDto.validate({
         verificationStatus: 'VERIFIED',
+        verificationMethod: 'IN_PERSON',
         reason: 'Đã đối chiếu mã tài sản IT-2026-091 với nhân viên',
       }),
     );
     expect(verified.verificationStatus).toBe('VERIFIED');
-    expect(verified.rustdeskId).toBe('******789');
+    expect(verified.id).toBe(DEVICE_ID);
+  });
 
-    // If Requester later changes rustdeskId on a VERIFIED device, it automatically resets to PENDING
+  it('updates device label without changing verification status', async () => {
     mockPrisma.userDevice.findFirst.mockResolvedValue({
-      ...created,
+      id: DEVICE_ID,
+      ownerId: REQUESTER_A.id,
+      label: 'Laptop',
       verificationStatus: 'VERIFIED',
-    });
-    mockPrisma.userDevice.update.mockImplementation(async ({ data }: any) => ({
-      ...created,
-      ...data,
-    }));
-
-    const afterIdChange = await service.updateMyDevice(
-      REQUESTER_A,
-      DEVICE_ID,
-      UpdateDeviceDto.validate({ rustdeskId: '999888777' }),
-    );
-    expect(afterIdChange.verificationStatus).toBe('PENDING');
-  });
-
-  it('2. Rejects duplicate RustDesk ID with 409 ConflictException', async () => {
-    const dto = CreateDeviceDto.validate({
-      label: 'PC Trùng ID',
-      rustdeskId: '102938475',
-    });
-
-    mockPrisma.userDevice.create.mockRejectedValue({ code: 'P2002' });
-
-    await expect(service.createMyDevice(REQUESTER_A, dto)).rejects.toThrow(
-      ConflictException,
-    );
-  });
-
-  it('returns a previously verified device to PENDING when its RustDesk ID changes', async () => {
-    mockPrisma.userDevice.findFirst.mockResolvedValue({
-      id: DEVICE_ID, ownerId: REQUESTER_A.id, label: 'Laptop',
-      rustdeskId: '123456789', verificationStatus: 'VERIFIED', active: true,
+      active: true,
     });
     mockPrisma.userDevice.update.mockResolvedValue({
-      id: DEVICE_ID, ownerId: REQUESTER_A.id, label: 'Laptop',
-      rustdeskId: '987654321', verificationStatus: 'PENDING', active: true,
+      id: DEVICE_ID,
+      ownerId: REQUESTER_A.id,
+      label: 'Laptop mới',
+      verificationStatus: 'VERIFIED',
+      active: true,
     });
-    await service.updateMyDevice(REQUESTER_A, DEVICE_ID, { rustdeskId: '987654321' });
-    expect(mockPrisma.userDevice.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ rustdeskId: '987654321', verificationStatus: 'PENDING' }),
-    }));
+    await service.updateMyDevice(
+      REQUESTER_A,
+      DEVICE_ID,
+      UpdateDeviceDto.validate({ label: 'Laptop mới' }),
+    );
+    expect(mockPrisma.userDevice.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ label: 'Laptop mới' }),
+      }),
+    );
   });
 
-  it('hides connection IDs from supervisors and technicians before requester consent', async () => {
-    const device = { id: DEVICE_ID, ownerId: REQUESTER_A.id, label: 'Laptop', rustdeskId: '123456789', osName: 'Windows', active: true, verificationStatus: 'VERIFIED' };
-    const ticket = { id: TICKET_ID, code: 'INC-1', title: 'Network', status: 'ASSIGNED', requesterId: REQUESTER_A.id, assigneeId: TECH_ASSIGNED.id, preferredDeviceId: DEVICE_ID, preferredDevice: device, remoteSupportRequested: true };
-    const session = { id: SESSION_ID, ticketId: TICKET_ID, deviceId: DEVICE_ID, requesterId: REQUESTER_A.id, technicianId: TECH_ASSIGNED.id, status: 'REQUESTED', requestNote: null, rejectionReason: null, cancelReason: null, resultSummary: null, requestedAt: new Date(), approvedAt: null, approvalExpiresAt: null, rejectedAt: null, startedAt: null, endedAt: null, ticket, device, requester: REQUESTER_A, technician: TECH_ASSIGNED };
+  it('shares only internal device identity in the ticket context', async () => {
+    const device = {
+      id: DEVICE_ID,
+      ownerId: REQUESTER_A.id,
+      label: 'Laptop',
+      osName: 'Windows',
+      active: true,
+      verificationStatus: 'VERIFIED',
+    };
+    const ticket = {
+      id: TICKET_ID,
+      code: 'INC-1',
+      title: 'Network',
+      status: 'ASSIGNED',
+      requesterId: REQUESTER_A.id,
+      assigneeId: TECH_ASSIGNED.id,
+      preferredDeviceId: DEVICE_ID,
+      preferredDevice: device,
+      remoteSupportRequested: true,
+    };
+    const session = {
+      id: SESSION_ID,
+      ticketId: TICKET_ID,
+      deviceId: DEVICE_ID,
+      requesterId: REQUESTER_A.id,
+      technicianId: TECH_ASSIGNED.id,
+      status: 'REQUESTED',
+      requestNote: null,
+      rejectionReason: null,
+      cancelReason: null,
+      resultSummary: null,
+      requestedAt: new Date(),
+      approvedAt: null,
+      approvalExpiresAt: null,
+      rejectedAt: null,
+      startedAt: null,
+      endedAt: null,
+      ticket,
+      device,
+      requester: REQUESTER_A,
+      technician: TECH_ASSIGNED,
+    };
     mockPrisma.ticket.findFirst.mockResolvedValue(ticket);
     mockPrisma.userDevice.findMany.mockResolvedValue([device]);
-    mockPrisma.remoteSupportSession.findMany.mockImplementation(({ where }: { where: { status?: string } }) => Promise.resolve(where.status === 'APPROVED' ? [] : [session]));
+    mockPrisma.remoteSupportSession.findMany.mockImplementation(
+      ({ where }: { where: { status?: string } }) =>
+        Promise.resolve(where.status === 'APPROVED' ? [] : [session]),
+    );
 
     for (const viewer of [TECH_ASSIGNED, SUPERVISOR_USER]) {
-      const context = await service.getTicketRemoteSupportContext(viewer, TICKET_ID);
-      expect(context.preferredDevice?.rustdeskId).toBeNull();
-      expect(context.requesterDevices[0].rustdeskId).toBeNull();
-      expect(context.sessions[0].rustdeskId).toBeNull();
-      expect(JSON.stringify(context)).not.toContain('123456789');
+      const context = await service.getTicketRemoteSupportContext(
+        viewer,
+        TICKET_ID,
+      );
+      expect(context.preferredDevice?.id).toBe(DEVICE_ID);
+      expect(context.requesterDevices[0].id).toBe(DEVICE_ID);
+      expect(context.sessions[0].deviceId).toBe(DEVICE_ID);
     }
-    const ownerContext = await service.getTicketRemoteSupportContext(REQUESTER_A, TICKET_ID);
-    expect(ownerContext.sessions[0].rustdeskId).toBe('123456789');
+    const ownerContext = await service.getTicketRemoteSupportContext(
+      REQUESTER_A,
+      TICKET_ID,
+    );
+    expect(ownerContext.sessions[0].deviceId).toBe(DEVICE_ID);
   });
 
   it('turns a concurrent active-session unique violation into a 409', async () => {
     mockPrisma.ticket.findFirst.mockResolvedValue({
-      id: TICKET_ID, code: 'INC-1', title: 'Network', status: 'ASSIGNED',
-      requesterId: REQUESTER_A.id, assigneeId: TECH_ASSIGNED.id,
+      id: TICKET_ID,
+      code: 'INC-1',
+      title: 'Network',
+      status: 'ASSIGNED',
+      requesterId: REQUESTER_A.id,
+      assigneeId: TECH_ASSIGNED.id,
     });
     mockPrisma.userDevice.findFirst.mockResolvedValue({
-      id: DEVICE_ID, ownerId: REQUESTER_A.id, active: true,
+      id: DEVICE_ID,
+      ownerId: REQUESTER_A.id,
+      active: true,
       verificationStatus: 'VERIFIED',
     });
     mockPrisma.remoteSupportSession.findFirst.mockResolvedValue(null);
     mockPrisma.remoteSupportSession.create.mockRejectedValue({ code: 'P2002' });
-    await expect(service.requestSession(
-      TECH_ASSIGNED, TICKET_ID,
-      RequestRemoteSessionDto.validate({ deviceId: DEVICE_ID }),
-    )).rejects.toThrow(ConflictException);
+    await expect(
+      service.requestSession(
+        TECH_ASSIGNED,
+        TICKET_ID,
+        RequestRemoteSessionDto.validate({ deviceId: DEVICE_ID }),
+      ),
+    ).rejects.toThrow(ConflictException);
     expect(mockPrisma.ticketActivity.create).not.toHaveBeenCalled();
   });
 
   it('rejects a stale approval transition without writing approval activity', async () => {
     mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
-      id: SESSION_ID, requesterId: REQUESTER_A.id, status: 'REQUESTED',
+      id: SESSION_ID,
+      requesterId: REQUESTER_A.id,
+      status: 'REQUESTED',
       ticket: { id: TICKET_ID, status: 'ASSIGNED' },
       device: { active: true, verificationStatus: 'VERIFIED' },
     });
     mockPrisma.remoteSupportSession.update.mockRejectedValue({ code: 'P2025' });
-    await expect(service.approveSession(REQUESTER_A, SESSION_ID)).rejects.toThrow(ConflictException);
+    await expect(
+      service.approveSession(REQUESTER_A, SESSION_ID),
+    ).rejects.toThrow(ConflictException);
     expect(mockPrisma.ticketActivity.create).not.toHaveBeenCalled();
   });
 
@@ -316,12 +349,11 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('4. Consent Gate & ID Masking: Masks rustdeskId in session snapshot, context, TicketActivity, and Notification before APPROVED, and blocks startSession while REQUESTED', async () => {
+  it('4. Consent gate blocks start while REQUESTED and logs only internal device details', async () => {
     const verifiedDevice = {
       id: DEVICE_ID,
       ownerId: REQUESTER_A.id,
       label: 'Laptop Requester A',
-      rustdeskId: '102938475',
       osName: 'Windows 11',
       verificationStatus: 'VERIFIED',
       active: true,
@@ -386,10 +418,8 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       }),
     );
 
-    // Raw RustDesk ID and connectUri MUST be redacted (null) for Technician while REQUESTED
     expect(requested.status).toBe('REQUESTED');
-    expect(requested.rustdeskId).toBeNull();
-    expect(requested.connectUri).toBeNull();
+    expect(requested.deviceId).toBe(DEVICE_ID);
 
     // TicketActivity and Notification MUST NOT contain raw '102938475'
     const activityArg = mockPrisma.ticketActivity.create.mock.calls[0][0];
@@ -398,14 +428,13 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
     const notifArg = mockPrisma.notification.create.mock.calls[0][0];
     expect(notifArg.data.message).not.toContain('102938475');
 
-    // getTicketRemoteSupportContext for Technician also redacts preferredDevice and requesterDevices while REQUESTED
     const techCtx = await service.getTicketRemoteSupportContext(
       TECH_ASSIGNED,
       TICKET_ID,
     );
-    expect(techCtx.preferredDevice?.rustdeskId).toBeNull();
-    expect(techCtx.requesterDevices[0]?.rustdeskId).toBeNull();
-    expect(techCtx.sessions[0]?.rustdeskId).toBeNull();
+    expect(techCtx.preferredDevice?.id).toBe(DEVICE_ID);
+    expect(techCtx.requesterDevices[0]?.id).toBe(DEVICE_ID);
+    expect(techCtx.sessions[0]?.deviceId).toBe(DEVICE_ID);
 
     // Technician tries to start session while still REQUESTED -> ConflictException
     mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
@@ -441,7 +470,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
         active: true,
         verificationStatus: 'VERIFIED',
       },
@@ -460,7 +488,7 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('6. Full lifecycle: REQUESTED -> APPROVED -> IN_PROGRESS -> COMPLETED unmasks ID only during APPROVED/IN_PROGRESS and re-masks after COMPLETED', async () => {
+  it('6. Full lifecycle: REQUESTED -> APPROVED -> IN_PROGRESS -> COMPLETED', async () => {
     const now = new Date('2026-11-24T12:00:00Z');
     const expiresAt = new Date('2026-11-24T12:15:00Z');
 
@@ -481,7 +509,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
         active: true,
         verificationStatus: 'VERIFIED',
       },
@@ -508,7 +535,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
         osName: 'Windows 11',
       },
       requester: { id: REQUESTER_A.id, fullName: REQUESTER_A.fullName },
@@ -519,7 +545,7 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
     expect(approved.status).toBe('APPROVED');
     expect(approved.approvalExpiresAt).toEqual(expiresAt);
 
-    // Step B: Technician starts session within TTL window -> unmasked ID & connectUri unlocked
+    // Step B: Technician starts session within TTL window
     mockPrisma.remoteSupportSession.findUnique.mockResolvedValueOnce({
       id: SESSION_ID,
       ticketId: TICKET_ID,
@@ -538,7 +564,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
         active: true,
         verificationStatus: 'VERIFIED',
       },
@@ -561,11 +586,15 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       rejectedAt: null,
       startedAt: now,
       endedAt: null,
-      ticket: { id: TICKET_ID, code: 'INC-2026-0001', title: 'Lỗi VPN', assigneeId: TECH_ASSIGNED.id },
+      ticket: {
+        id: TICKET_ID,
+        code: 'INC-2026-0001',
+        title: 'Lỗi VPN',
+        assigneeId: TECH_ASSIGNED.id,
+      },
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
         osName: 'Windows 11',
       },
       requester: { id: REQUESTER_A.id, fullName: REQUESTER_A.fullName },
@@ -574,11 +603,9 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
 
     const started = await service.startSession(TECH_ASSIGNED, SESSION_ID, now);
     expect(started.status).toBe('IN_PROGRESS');
-    expect(started.rustdeskId).toBe('102938475');
-    expect(started.connectUri).toBe('rustdesk://102938475');
-    expect(started.cliCommand).toBe('rustdesk --connect 102938475');
+    expect(started.deviceId).toBe(DEVICE_ID);
 
-    // Step C: Technician completes session -> ID and URI are re-masked/locked
+    // Step C: Technician completes session
     mockPrisma.remoteSupportSession.findUnique.mockResolvedValueOnce({
       id: SESSION_ID,
       ticketId: TICKET_ID,
@@ -586,11 +613,15 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       requesterId: REQUESTER_A.id,
       technicianId: TECH_ASSIGNED.id,
       status: 'IN_PROGRESS',
-      ticket: { id: TICKET_ID, code: 'INC-2026-0001', title: 'Lỗi VPN', assigneeId: TECH_ASSIGNED.id },
+      ticket: {
+        id: TICKET_ID,
+        code: 'INC-2026-0001',
+        title: 'Lỗi VPN',
+        assigneeId: TECH_ASSIGNED.id,
+      },
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
       },
     });
 
@@ -604,7 +635,8 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       requestNote: null,
       rejectionReason: null,
       cancelReason: null,
-      resultSummary: 'Đã cài lại chứng chỉ FortiClient VPN và kiểm tra kết nối.',
+      resultSummary:
+        'Đã cài lại chứng chỉ FortiClient VPN và kiểm tra kết nối.',
       requestedAt: now,
       approvedAt: now,
       approvalExpiresAt: expiresAt,
@@ -615,7 +647,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
         osName: 'Windows 11',
       },
       requester: { id: REQUESTER_A.id, fullName: REQUESTER_A.fullName },
@@ -633,8 +664,7 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
     );
 
     expect(completed.status).toBe('COMPLETED');
-    expect(completed.rustdeskId).toBeNull();
-    expect(completed.connectUri).toBeNull();
+    expect(completed.deviceId).toBe(DEVICE_ID);
     expect(mockPrisma.ticketActivity.create).toHaveBeenCalledTimes(3);
     expect(mockPrisma.auditLog.create).toHaveBeenCalledTimes(3);
   });
@@ -661,7 +691,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
         active: true,
         verificationStatus: 'VERIFIED',
       },
@@ -691,7 +720,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
       },
     });
 
@@ -716,7 +744,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
         osName: 'Windows 11',
       },
       requester: { id: REQUESTER_A.id, fullName: REQUESTER_A.fullName },
@@ -742,7 +769,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
       },
     });
 
@@ -767,7 +793,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
         osName: 'Windows 11',
       },
       requester: { id: REQUESTER_A.id, fullName: REQUESTER_A.fullName },
@@ -784,7 +809,7 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
     expect(cancelled.status).toBe('CANCELLED');
   });
 
-  it('9. In-Browser Live Screen & Web Remote Control: enforces Layer-2 consent before allowing mouse/keyboard commands', async () => {
+  it('9. Live screen requires separate sharing consent and rejects OS input', async () => {
     mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
       id: SESSION_ID,
       ticketId: TICKET_ID,
@@ -792,7 +817,27 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       technicianId: TECH_ASSIGNED.id,
       status: 'IN_PROGRESS',
       approvalExpiresAt: new Date(Date.now() + 600_000),
+      ticket: { assigneeId: TECH_ASSIGNED.id },
     });
+
+    await expect(
+      service.pushLiveFrame(
+        REQUESTER_A,
+        SESSION_ID,
+        PushLiveFrameDto.validate({
+          frameDataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+          width: 1280,
+          height: 720,
+        }),
+      ),
+    ).rejects.toThrow(ConflictException);
+
+    const liveSettings = await service.updateLiveControlSettings(
+      REQUESTER_A,
+      SESSION_ID,
+      UpdateLiveControlSettingsDto.validate({ streaming: true }),
+    );
+    expect(liveSettings.streaming).toBe(true);
 
     const frameRes = await service.pushLiveFrame(
       REQUESTER_A,
@@ -816,41 +861,90 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
     );
     expect(laserRes.event.kind).toBe('LASER');
 
-    await expect(
-      service.sendRemoteInput(
-        TECH_ASSIGNED,
-        SESSION_ID,
-        SendRemoteInputDto.validate({
-          kind: 'LEFT_CLICK',
-          xRatio: 0.45,
-          yRatio: 0.6,
-        }),
-      ),
-    ).rejects.toThrow(ForbiddenException);
-
-    const liveSettings = await service.updateLiveControlSettings(
-      REQUESTER_A,
-      SESSION_ID,
-      UpdateLiveControlSettingsDto.validate({
-        remoteControlEnabled: true,
-        executeOnHostOs: false,
-      }),
-    );
-    expect(liveSettings.remoteControlEnabled).toBe(true);
-
-    const clickRes = await service.sendRemoteInput(
-      TECH_ASSIGNED,
-      SESSION_ID,
+    expect(() =>
       SendRemoteInputDto.validate({
         kind: 'LEFT_CLICK',
         xRatio: 0.5,
         yRatio: 0.5,
       }),
+    ).toThrow();
+    expect(() => SendRemoteInputDto.validate({ kind: 'LASER' })).toThrow();
+    expect(() =>
+      UpdateLiveControlSettingsDto.validate({
+        streaming: true,
+        executeOnHostOs: true,
+      }),
+    ).toThrow();
+    await expect(
+      service.sendRemoteInput(
+        TECH_UNASSIGNED,
+        SESSION_ID,
+        SendRemoteInputDto.validate({
+          kind: 'LASER',
+          xRatio: 0.5,
+          yRatio: 0.5,
+        }),
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    await service.updateLiveControlSettings(
+      REQUESTER_A,
+      SESSION_ID,
+      UpdateLiveControlSettingsDto.validate({ streaming: false }),
     );
-    expect(clickRes.event.kind).toBe('LEFT_CLICK');
+    await expect(
+      service.sendRemoteInput(
+        TECH_ASSIGNED,
+        SESSION_ID,
+        SendRemoteInputDto.validate({
+          kind: 'LASER',
+          xRatio: 0.5,
+          yRatio: 0.5,
+        }),
+      ),
+    ).rejects.toThrow(ConflictException);
+    mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
+      id: SESSION_ID,
+      requesterId: REQUESTER_A.id,
+      technicianId: TECH_ASSIGNED.id,
+      status: 'COMPLETED',
+      ticket: { assigneeId: TECH_ASSIGNED.id },
+    });
+    await expect(
+      service.getLiveSessionState(REQUESTER_A, SESSION_ID),
+    ).rejects.toThrow(ConflictException);
   });
 
-  it('10. WebRTC P2P 60 FPS Signaling: exchanges SDP Offer, SDP Answer, and ICE candidates with strict role enforcement', async () => {
+  it('Security regression: only session participants can read live screen state', async () => {
+    mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
+      id: SESSION_ID,
+      ticketId: TICKET_ID,
+      requesterId: REQUESTER_A.id,
+      technicianId: TECH_ASSIGNED.id,
+      status: 'IN_PROGRESS',
+      approvalExpiresAt: new Date(Date.now() + 600_000),
+      ticket: { assigneeId: TECH_ASSIGNED.id },
+    });
+
+    for (const actor of [
+      SUPERVISOR_USER,
+      ADMIN_USER,
+      REQUESTER_B,
+      TECH_UNASSIGNED,
+    ]) {
+      await expect(
+        service.getLiveSessionState(actor, SESSION_ID),
+      ).rejects.toThrow(ForbiddenException);
+    }
+
+    expect(
+      (await service.getLiveSessionState(REQUESTER_A, SESSION_ID)).sessionId,
+    ).toBe(SESSION_ID);
+    expect(
+      (await service.getLiveSessionState(TECH_ASSIGNED, SESSION_ID)).sessionId,
+    ).toBe(SESSION_ID);
+  });
+
+  it('10. WebRTC signaling exchanges SDP and ICE with strict role enforcement', async () => {
     mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({
       id: SESSION_ID,
       ticketId: TICKET_ID,
@@ -858,6 +952,7 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       technicianId: TECH_ASSIGNED.id,
       status: 'APPROVED',
       approvalExpiresAt: new Date(Date.now() + 600_000),
+      ticket: { assigneeId: TECH_ASSIGNED.id },
     });
 
     await expect(
@@ -912,7 +1007,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       id: DEVICE_ID,
       ownerId: REQUESTER_A.id,
       label: 'Laptop Requester A',
-      rustdeskId: '102938475',
       verificationStatus: 'VERIFIED',
       active: true,
     });
@@ -946,7 +1040,6 @@ describe('RemoteSupportService (RustDesk Consent, Verification, ID Masking, Conc
       device: {
         id: DEVICE_ID,
         label: 'Laptop Requester A',
-        rustdeskId: '102938475',
         active: true,
         verificationStatus: 'VERIFIED',
       },

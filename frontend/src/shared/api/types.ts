@@ -163,21 +163,18 @@ export interface TechnicianTicketSummary {
   requesterReplies: number;
 }
 
-export interface RustdeskClientConfig {
-  idServerHost: string;
-  relayServerHost: string | null;
-  publicKey: string | null;
+export interface RemoteSupportConfig {
   approvalTtlMinutes: number;
-  clientGuideUrl: string | null;
   enabled: boolean;
-  consentBoundaryNotice?: string;
+  screenView: 'BROWSER';
+  osControl: 'AGENT_REQUIRED';
+  agentStatus: 'NOT_INTEGRATED';
 }
 
 export interface UserDeviceRecord {
   id: string;
   ownerId: string;
   label: string;
-  rustdeskId: string;
   osName: string | null;
   verificationStatus: DeviceVerificationStatus;
   active: boolean;
@@ -193,7 +190,6 @@ export interface RemoteSupportSessionRecord {
   ticketTitle: string;
   deviceId: string;
   deviceLabel: string;
-  rustdeskId: string;
   deviceOsName: string | null;
   requester: { id: string; fullName: string; email?: string };
   technician: { id: string; fullName: string; email?: string };
@@ -208,8 +204,6 @@ export interface RemoteSupportSessionRecord {
   rejectedAt: string | null;
   startedAt: string | null;
   endedAt: string | null;
-  connectUri: string | null;
-  cliCommand: string | null;
 }
 
 export interface TicketRemoteSupportContext {
@@ -221,7 +215,7 @@ export interface TicketRemoteSupportContext {
   preferredDevice: UserDeviceRecord | null;
   requesterDevices: UserDeviceRecord[];
   sessions: RemoteSupportSessionRecord[];
-  rustdeskConfig: RustdeskClientConfig;
+  remoteConfig: RemoteSupportConfig;
   consentBoundaryNotice?: string;
 }
 
@@ -240,7 +234,6 @@ export interface NotificationRecord {
 export interface AdminDeviceRecord {
   id: string;
   label: string;
-  rustdeskId: string;
   osName: string | null;
   verificationStatus: DeviceVerificationStatus;
   active: boolean;
@@ -253,19 +246,6 @@ export interface AdminDeviceRecord {
     email: string;
   };
   sessionCount: number;
-}
-
-export interface AdminRustdeskConfigRecord {
-  id: string;
-  singletonKey: string;
-  idServerHost: string;
-  relayServerHost: string | null;
-  publicKey: string | null;
-  approvalTtlMinutes: number;
-  clientGuideUrl: string | null;
-  enabled: boolean;
-  updatedById: string | null;
-  updatedAt: string;
 }
 
 export interface AdminAuditLogRecord {
@@ -281,14 +261,7 @@ export interface AdminAuditLogRecord {
   ticket: { id: string; code: string; title: string } | null;
 }
 
-export type RemoteInputKind =
-  | 'LASER'
-  | 'MOVE'
-  | 'LEFT_CLICK'
-  | 'RIGHT_CLICK'
-  | 'DOUBLE_CLICK'
-  | 'KEY'
-  | 'TEXT';
+export type RemoteInputKind = 'LASER';
 
 export interface RemoteInputEventRecord {
   id: string;
@@ -321,8 +294,6 @@ export interface WebRtcSignalSnapshotRecord {
 export interface LiveSessionStateRecord {
   sessionId: string;
   streaming: boolean;
-  remoteControlEnabled: boolean;
-  executeOnHostOs: boolean;
   frameDataUrl: string | null;
   frameWidth: number;
   frameHeight: number;

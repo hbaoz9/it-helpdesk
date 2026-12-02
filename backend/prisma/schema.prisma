@@ -467,7 +467,8 @@ model UserDevice {
   id                  String                   @id @default(uuid()) @db.Uuid
   ownerId             String                   @map("owner_id") @db.Uuid
   label               String
-  rustdeskId          String                   @unique @map("rustdesk_id")
+  // Historical connection identifier is retained in the database, never used by the web workflow.
+  legacyConnectionId  String?                  @unique @map("rustdesk_id") @ignore
   osName              String?                  @map("os_name")
   verificationStatus  DeviceVerificationStatus @default(PENDING) @map("verification_status")
   active              Boolean                  @default(true)
@@ -511,7 +512,8 @@ model RemoteSupportSession {
   @@map("remote_support_sessions")
 }
 
-model RustdeskServerConfig {
+// Legacy server settings are retained for audit/history and excluded from the runtime client.
+model LegacyRemoteServerConfig {
   id                 String   @id @default(uuid()) @db.Uuid
   singletonKey       String   @unique @default("PRIMARY") @map("singleton_key")
   idServerHost       String   @map("id_server_host")
@@ -525,4 +527,16 @@ model RustdeskServerConfig {
   updatedAt          DateTime @updatedAt @map("updated_at")
 
   @@map("rustdesk_server_configs")
+  @@ignore
+}
+
+model RemoteSupportSettings {
+  id                 String   @id @default(uuid()) @db.Uuid
+  singletonKey       String   @unique @default("PRIMARY") @map("singleton_key")
+  approvalTtlMinutes Int      @default(15) @map("approval_ttl_minutes")
+  enabled            Boolean  @default(true)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("remote_support_settings")
 }
