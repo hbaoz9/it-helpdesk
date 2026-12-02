@@ -1561,8 +1561,9 @@ export class RemoteSupportService {
       throw new NotFoundException('Remote support session not found');
     }
 
+    // Supervisor may inspect session metadata, never raw frames or signaling.
+    // Only the requester and the ticket-assigned technician can read live data.
     const canAccess =
-      user.roles.includes('SUPERVISOR') ||
       (user.roles.includes('REQUESTER') && session.requesterId === user.id) ||
       (user.roles.includes('TECHNICIAN') &&
         session.technicianId === user.id &&
