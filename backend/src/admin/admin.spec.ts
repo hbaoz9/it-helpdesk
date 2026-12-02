@@ -161,23 +161,25 @@ describe('AdminModule (Identity, Categories & SLA Policies)', () => {
 
     const txMock = {
       role: {
-        upsert: vi.fn().mockImplementation(
-          ({ where }: { where: { code: RoleCode } }) =>
+        upsert: vi
+          .fn()
+          .mockImplementation(({ where }: { where: { code: RoleCode } }) =>
             Promise.resolve({
               id: roleCodeToId.get(where.code) ?? 'role-REQ',
               code: where.code,
               name: where.code,
             }),
-        ),
+          ),
       },
       user: {
-        findMany: vi.fn().mockImplementation(() =>
-          Promise.resolve([...usersStore.values()]),
-        ),
-        findUnique: vi.fn().mockImplementation(
-          ({ where }: { where: { id: string } }) =>
+        findMany: vi
+          .fn()
+          .mockImplementation(() => Promise.resolve([...usersStore.values()])),
+        findUnique: vi
+          .fn()
+          .mockImplementation(({ where }: { where: { id: string } }) =>
             Promise.resolve(usersStore.get(where.id) ?? null),
-        ),
+          ),
         create: vi.fn().mockImplementation(
           ({
             data,
@@ -257,108 +259,122 @@ describe('AdminModule (Identity, Categories & SLA Policies)', () => {
         ),
       },
       userRole: {
-        deleteMany: vi.fn().mockImplementation(
-          ({ where }: { where: { userId: string } }) => {
+        deleteMany: vi
+          .fn()
+          .mockImplementation(({ where }: { where: { userId: string } }) => {
             pendingRolesForUser.set(where.userId, []);
             return Promise.resolve({ count: 1 });
-          },
-        ),
-        create: vi.fn().mockImplementation(
-          ({ data }: { data: { userId: string; roleId: string } }) => {
-            const list = pendingRolesForUser.get(data.userId) ?? [];
-            const code = roleIdToCode.get(data.roleId) ?? 'REQUESTER';
-            list.push(code);
-            pendingRolesForUser.set(data.userId, list);
-            return Promise.resolve({ id: 'ur-1', ...data });
-          },
-        ),
+          }),
+        create: vi
+          .fn()
+          .mockImplementation(
+            ({ data }: { data: { userId: string; roleId: string } }) => {
+              const list = pendingRolesForUser.get(data.userId) ?? [];
+              const code = roleIdToCode.get(data.roleId) ?? 'REQUESTER';
+              list.push(code);
+              pendingRolesForUser.set(data.userId, list);
+              return Promise.resolve({ id: 'ur-1', ...data });
+            },
+          ),
       },
       category: {
-        findMany: vi.fn().mockImplementation(() =>
-          Promise.resolve([...categoriesStore.values()]),
-        ),
-        findUnique: vi.fn().mockImplementation(
-          ({ where }: { where: { id: string } }) =>
+        findMany: vi
+          .fn()
+          .mockImplementation(() =>
+            Promise.resolve([...categoriesStore.values()]),
+          ),
+        findUnique: vi
+          .fn()
+          .mockImplementation(({ where }: { where: { id: string } }) =>
             Promise.resolve(categoriesStore.get(where.id) ?? null),
-        ),
-        create: vi.fn().mockImplementation(
-          ({ data }: { data: { name: string; active: boolean } }) => {
-            for (const c of categoriesStore.values()) {
-              if (c.name.toLowerCase() === data.name.toLowerCase()) {
-                const err = new Error('Duplicate category') as Error & {
-                  code?: string;
-                };
-                err.code = 'P2002';
-                throw err;
+          ),
+        create: vi
+          .fn()
+          .mockImplementation(
+            ({ data }: { data: { name: string; active: boolean } }) => {
+              for (const c of categoriesStore.values()) {
+                if (c.name.toLowerCase() === data.name.toLowerCase()) {
+                  const err = new Error('Duplicate category') as Error & {
+                    code?: string;
+                  };
+                  err.code = 'P2002';
+                  throw err;
+                }
               }
-            }
-            const created = {
-              id: `cat-${categoriesStore.size + 1}`,
-              name: data.name,
-              active: data.active,
-              createdAt: new Date(),
-              updatedAt: new Date(),
-              _count: { tickets: 0 },
-            };
-            categoriesStore.set(created.id, created);
-            return Promise.resolve(created);
-          },
-        ),
-        update: vi.fn().mockImplementation(
-          ({
-            where,
-            data,
-          }: {
-            where: { id: string };
-            data: { name?: string; active?: boolean };
-          }) => {
-            const existing = categoriesStore.get(where.id);
-            if (!existing) {
-              throw new NotFoundException('Category not found');
-            }
-            const updated = {
-              ...existing,
-              ...(data.name !== undefined ? { name: data.name } : {}),
-              ...(data.active !== undefined ? { active: data.active } : {}),
-              updatedAt: new Date(),
-            };
-            categoriesStore.set(where.id, updated);
-            return Promise.resolve(updated);
-          },
-        ),
+              const created = {
+                id: `cat-${categoriesStore.size + 1}`,
+                name: data.name,
+                active: data.active,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+                _count: { tickets: 0 },
+              };
+              categoriesStore.set(created.id, created);
+              return Promise.resolve(created);
+            },
+          ),
+        update: vi
+          .fn()
+          .mockImplementation(
+            ({
+              where,
+              data,
+            }: {
+              where: { id: string };
+              data: { name?: string; active?: boolean };
+            }) => {
+              const existing = categoriesStore.get(where.id);
+              if (!existing) {
+                throw new NotFoundException('Category not found');
+              }
+              const updated = {
+                ...existing,
+                ...(data.name !== undefined ? { name: data.name } : {}),
+                ...(data.active !== undefined ? { active: data.active } : {}),
+                updatedAt: new Date(),
+              };
+              categoriesStore.set(where.id, updated);
+              return Promise.resolve(updated);
+            },
+          ),
       },
       slaPolicy: {
-        findMany: vi.fn().mockImplementation(() =>
-          Promise.resolve([...slaPoliciesStore.values()]),
-        ),
-        findUnique: vi.fn().mockImplementation(
-          ({ where }: { where: { id: string } }) =>
+        findMany: vi
+          .fn()
+          .mockImplementation(() =>
+            Promise.resolve([...slaPoliciesStore.values()]),
+          ),
+        findUnique: vi
+          .fn()
+          .mockImplementation(({ where }: { where: { id: string } }) =>
             Promise.resolve(slaPoliciesStore.get(where.id) ?? null),
-        ),
+          ),
         upsert: vi.fn(),
-        update: vi.fn().mockImplementation(
-          ({
-            where,
-            data,
-          }: {
-            where: { id: string };
-            data: { responseMinutes: number; resolutionMinutes: number };
-          }) => {
-            const existing = slaPoliciesStore.get(where.id);
-            if (!existing) {
-              throw new NotFoundException('SLA policy not found');
-            }
-            const updated = {
-              ...existing,
-              responseMinutes: data.responseMinutes,
-              resolutionMinutes: data.resolutionMinutes,
-              revision: existing.revision + 1,
-              updatedAt: new Date(),
-            };
-            slaPoliciesStore.set(where.id, updated);
-            return Promise.resolve(updated);
-          },
-        ),
+        update: vi
+          .fn()
+          .mockImplementation(
+            ({
+              where,
+              data,
+            }: {
+              where: { id: string };
+              data: { responseMinutes: number; resolutionMinutes: number };
+            }) => {
+              const existing = slaPoliciesStore.get(where.id);
+              if (!existing) {
+                throw new NotFoundException('SLA policy not found');
+              }
+              const updated = {
+                ...existing,
+                responseMinutes: data.responseMinutes,
+                resolutionMinutes: data.resolutionMinutes,
+                revision: existing.revision + 1,
+                updatedAt: new Date(),
+              };
+              slaPoliciesStore.set(where.id, updated);
+              return Promise.resolve(updated);
+            },
+          ),
       },
       auditLog: {
         create: vi.fn().mockImplementation(
@@ -374,7 +390,10 @@ describe('AdminModule (Identity, Categories & SLA Policies)', () => {
             };
           }) => {
             auditLogs.push(data);
-            return Promise.resolve({ id: `audit-${auditLogs.length}`, ...data });
+            return Promise.resolve({
+              id: `audit-${auditLogs.length}`,
+              ...data,
+            });
           },
         ),
       },
@@ -582,9 +601,9 @@ describe('AdminModule (Identity, Categories & SLA Policies)', () => {
       );
 
       expect(disabled.active).toBe(false);
-      expect(
-        auditLogs.some((log) => log.action === 'CATEGORY_UPDATED'),
-      ).toBe(true);
+      expect(auditLogs.some((log) => log.action === 'CATEGORY_UPDATED')).toBe(
+        true,
+      );
     });
 
     it('updates SLA policy, increments revision, and writes an audit log', async () => {
@@ -624,46 +643,65 @@ describe('Admin device verification', () => {
   };
 
   it('requires an in-person observation and a recorded explanation', () => {
-    expect(() => UpdateAdminDeviceDto.validate({ verificationStatus: 'VERIFIED' })).toThrow(BadRequestException);
-    expect(() => UpdateAdminDeviceDto.validate({ verificationStatus: 'VERIFIED', verificationMethod: 'IN_PERSON', observedRustdeskId: '123456789', reason: 'short' })).toThrow(BadRequestException);
-  });
-
-  it('refuses verification when the observed ID differs from the registered ID', async () => {
-    const update = vi.fn();
-    const prisma = {
-      userDevice: { findUnique: vi.fn().mockResolvedValue({ id: 'device-id', rustdeskId: '123456789', active: true }) },
-      $transaction: update,
-    } as unknown as PrismaService;
-    const service = new AdminService(prisma, {} as AuthService, {} as SessionService);
-    const dto = UpdateAdminDeviceDto.validate({
-      verificationStatus: 'VERIFIED',
-      verificationMethod: 'IN_PERSON',
-      observedRustdeskId: '987654321',
-      reason: 'Observed on the employee laptop at the IT desk',
-    });
-    await expect(service.updateDevice(actor, 'device-id', dto)).rejects.toThrow(BadRequestException);
-    expect(update).not.toHaveBeenCalled();
+    expect(() =>
+      UpdateAdminDeviceDto.validate({ verificationStatus: 'VERIFIED' }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      UpdateAdminDeviceDto.validate({
+        verificationStatus: 'VERIFIED',
+        verificationMethod: 'IN_PERSON',
+        reason: 'short',
+      }),
+    ).toThrow(BadRequestException);
   });
 
   it('records an administrator in-person attestation before marking a device verified', async () => {
-    const existing = { id: 'device-id', label: 'Laptop', rustdeskId: '123456789', active: true, verificationStatus: 'PENDING' };
+    const existing = {
+      id: 'device-id',
+      label: 'Laptop',
+      active: true,
+      verificationStatus: 'PENDING',
+    };
     const auditCreate = vi.fn().mockResolvedValue({});
-    const updated = { ...existing, verificationStatus: 'VERIFIED', owner: { id: 'owner-id', fullName: 'Requester', email: 'requester@example.com' }, _count: { remoteSessions: 0 } };
+    const updated = {
+      ...existing,
+      verificationStatus: 'VERIFIED',
+      owner: {
+        id: 'owner-id',
+        fullName: 'Requester',
+        email: 'requester@example.com',
+      },
+      _count: { remoteSessions: 0 },
+    };
     const prisma = {
-      userDevice: { findUnique: vi.fn().mockResolvedValue(existing), update: vi.fn().mockResolvedValue(updated) },
+      userDevice: {
+        findUnique: vi.fn().mockResolvedValue(existing),
+        update: vi.fn().mockResolvedValue(updated),
+      },
       auditLog: { create: auditCreate },
-      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback(prisma)),
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback(prisma),
+      ),
     } as unknown as PrismaService;
-    const service = new AdminService(prisma, {} as AuthService, {} as SessionService);
+    const service = new AdminService(
+      prisma,
+      {} as AuthService,
+      {} as SessionService,
+    );
     const dto = UpdateAdminDeviceDto.validate({
-      verificationStatus: 'VERIFIED', verificationMethod: 'IN_PERSON',
-      observedRustdeskId: '123 456 789',
-      reason: 'Observed the ID on the employee laptop at the IT desk',
+      verificationStatus: 'VERIFIED',
+      verificationMethod: 'IN_PERSON',
+      reason: 'Observed the employee and laptop in person at the IT desk',
     });
     const result = await service.updateDevice(actor, 'device-id', dto);
     expect(result.verificationStatus).toBe('VERIFIED');
-    expect(auditCreate).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ actorId: actor.id, reason: dto.reason }),
-    }));
+    expect(auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          actorId: actor.id,
+          reason: dto.reason,
+        }),
+      }),
+    );
   });
 });

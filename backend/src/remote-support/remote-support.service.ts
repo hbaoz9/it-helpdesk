@@ -32,7 +32,6 @@ import type {
   WebRtcIceCandidateInput,
   WebRtcSignalDto,
 } from './dto/remote-support.dto.js';
-import { Win32InputBridge } from './win32-input-bridge.js';
 
 const ACTIVE_SESSION_STATUSES: RemoteSessionStatus[] = [
   'REQUESTED',
@@ -49,23 +48,20 @@ const OPEN_TICKET_STATUSES: TicketStatus[] = [
 ];
 
 export const SMARTDESK_CONSENT_BOUNDARY_NOTICE =
-  'Phê duyệt trên SmartDesk chỉ điều tiết quy trình ITSM và tạm thời mở khóa định danh kết nối trong hạn TTL; quyền truy cập máy tính thực tế do RustDesk Client / OS Host trên máy đích thực thi (bắt buộc có chấp thuận trực tiếp trên máy đích và xác thực Server Public Key).';
+  'Chấp thuận phiên hỗ trợ trên SmartDesk, cấp quyền chia sẻ màn hình trong trình duyệt và quyền điều khiển hệ điều hành là ba bước riêng. Điều khiển trực tiếp cần SmartDesk Remote Agent và hiện chưa khả dụng.';
 
-export interface RustdeskClientConfigSnapshot {
-  idServerHost: string;
-  relayServerHost: string | null;
-  publicKey: string | null;
+export interface RemoteSupportConfigSnapshot {
   approvalTtlMinutes: number;
-  clientGuideUrl: string | null;
   enabled: boolean;
-  consentBoundaryNotice?: string;
+  screenView: 'BROWSER';
+  osControl: 'AGENT_REQUIRED';
+  agentStatus: 'NOT_INTEGRATED';
 }
 
 export interface UserDeviceSnapshot {
   id: string;
   ownerId: string;
   label: string;
-  rustdeskId: string;
   osName: string | null;
   verificationStatus: DeviceVerificationStatus;
   active: boolean;
@@ -80,7 +76,6 @@ export interface RemoteSessionSnapshot {
   ticketTitle: string;
   deviceId: string;
   deviceLabel: string;
-  rustdeskId: string | null;
   deviceOsName: string | null;
   requester: { id: string; fullName: string; email?: string };
   technician: { id: string; fullName: string; email?: string };
@@ -95,8 +90,6 @@ export interface RemoteSessionSnapshot {
   rejectedAt: Date | null;
   startedAt: Date | null;
   endedAt: Date | null;
-  connectUri: string | null;
-  cliCommand: string | null;
 }
 
 export interface RemoteInputEventRecord {
@@ -124,8 +117,6 @@ export interface WebRtcSignalSnapshot {
 export interface LiveSessionStateSnapshot {
   sessionId: string;
   streaming: boolean;
-  remoteControlEnabled: boolean;
-  executeOnHostOs: boolean;
   frameDataUrl: string | null;
   frameWidth: number;
   frameHeight: number;
@@ -148,55 +139,27 @@ export class RemoteSupportService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  maskRustdeskId(rustdeskId?: string | null): string {
-    if (!rustdeskId) {
-      return '***';
-    }
-    const trimmed = rustdeskId.trim();
-    if (trimmed.length <= 3) {
-      return '***';
-    }
-    const visibleTail = trimmed.slice(-3);
-    return `${'*'.repeat(Math.max(6, trimmed.length - 3))}${visibleTail}`;
-  }
-
-  async getClientConfig(): Promise<RustdeskClientConfigSnapshot> {
-    const existing = await this.prisma.rustdeskServerConfig.findUnique({
+  async getClientConfig(): Promise<RemoteSupportConfigSnapshot> {
+    const existing = await this.prisma.remoteSupportSettings.findUnique({
       where: { singletonKey: 'PRIMARY' },
     });
 
-    if (existing) {
-      return {
-        idServerHost: existing.idServerHost,
-        relayServerHost: existing.relayServerHost,
-        publicKey: existing.publicKey,
-        approvalTtlMinutes: existing.approvalTtlMinutes,
-        clientGuideUrl: existing.clientGuideUrl,
-        enabled: existing.enabled,
-        consentBoundaryNotice: SMARTDESK_CONSENT_BOUNDARY_NOTICE,
-      };
-    }
-
-    const created = await this.prisma.rustdeskServerConfig.create({
-      data: {
-        singletonKey: 'PRIMARY',
-        idServerHost: '127.0.0.1:21116',
-        relayServerHost: '127.0.0.1:21117',
-        publicKey: null,
-        approvalTtlMinutes: 15,
-        clientGuideUrl: 'https://rustdesk.com/docs/en/client/',
-        enabled: false,
-      },
-    });
+    const settings =
+      existing ??
+      (await this.prisma.remoteSupportSettings.create({
+        data: {
+          singletonKey: 'PRIMARY',
+          approvalTtlMinutes: 15,
+          enabled: true,
+        },
+      }));
 
     return {
-      idServerHost: created.idServerHost,
-      relayServerHost: created.relayServerHost,
-      publicKey: created.publicKey,
-      approvalTtlMinutes: created.approvalTtlMinutes,
-      clientGuideUrl: created.clientGuideUrl,
-      enabled: created.enabled,
-      consentBoundaryNotice: SMARTDESK_CONSENT_BOUNDARY_NOTICE,
+      approvalTtlMinutes: settings.approvalTtlMinutes,
+      enabled: settings.enabled,
+      screenView: 'BROWSER',
+      osControl: 'AGENT_REQUIRED',
+      agentStatus: 'NOT_INTEGRATED',
     };
   }
 
@@ -218,46 +181,36 @@ export class RemoteSupportService {
   ): Promise<UserDeviceSnapshot> {
     this.requireRequester(user);
 
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        // Self-declared devices MUST start in PENDING status until verified by IT Supervisor/Admin
-        const device = await tx.userDevice.create({
-          data: {
-            ownerId: user.id,
-            label: dto.label,
-            rustdeskId: dto.rustdeskId,
-            osName: dto.osName ?? null,
-            verificationStatus: 'PENDING',
-            active: true,
-          },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            actorId: user.id,
-            action: 'DEVICE_REGISTERED',
-            entityType: 'USER_DEVICE',
-            entityId: device.id,
-            afterJson: JSON.stringify({
-              ownerId: device.ownerId,
-              label: device.label,
-              osName: device.osName,
-              verificationStatus: device.verificationStatus,
-              active: device.active,
-            }),
-          },
-        });
-
-        return device;
+    return this.prisma.$transaction(async (tx) => {
+      // Self-declared devices MUST start in PENDING status until verified by IT Supervisor/Admin
+      const device = await tx.userDevice.create({
+        data: {
+          ownerId: user.id,
+          label: dto.label,
+          osName: dto.osName ?? null,
+          verificationStatus: 'PENDING',
+          active: true,
+        },
       });
-    } catch (error) {
-      if (this.isUniqueConstraintError(error)) {
-        throw new ConflictException(
-          'This RustDesk ID is already registered in SmartDesk',
-        );
-      }
-      throw error;
-    }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: 'DEVICE_REGISTERED',
+          entityType: 'USER_DEVICE',
+          entityId: device.id,
+          afterJson: JSON.stringify({
+            ownerId: device.ownerId,
+            label: device.label,
+            osName: device.osName,
+            verificationStatus: device.verificationStatus,
+            active: device.active,
+          }),
+        },
+      });
+
+      return device;
+    });
   }
 
   async updateMyDevice(
@@ -275,70 +228,48 @@ export class RemoteSupportService {
       throw new NotFoundException('Device not found');
     }
 
-    const rustdeskIdChanged =
-      dto.rustdeskId !== undefined && dto.rustdeskId !== existing.rustdeskId;
-
     if (
-      (dto.active === false || rustdeskIdChanged) &&
+      dto.active === false &&
       (await this.hasActiveSessionForDevice(deviceId))
     ) {
       throw new ConflictException(
-        'Cannot change RustDesk ID or deactivate a device while a remote support session is active',
+        'Cannot deactivate a device while a remote support session is active',
       );
     }
 
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        const updated = await tx.userDevice.update({
-          where: { id: deviceId },
-          data: {
-            ...(dto.label !== undefined ? { label: dto.label } : {}),
-            ...(dto.rustdeskId !== undefined
-              ? {
-                  rustdeskId: dto.rustdeskId,
-                  ...(dto.rustdeskId !== existing.rustdeskId
-                    ? { verificationStatus: 'PENDING' as const }
-                    : {}),
-                }
-              : {}),
-            // Changing RustDesk ID invalidates previous ownership verification and resets to PENDING
-            ...(rustdeskIdChanged ? { verificationStatus: 'PENDING' } : {}),
-            ...(dto.osName !== undefined ? { osName: dto.osName } : {}),
-            ...(dto.active !== undefined ? { active: dto.active } : {}),
-          },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            actorId: user.id,
-            action: 'DEVICE_UPDATED',
-            entityType: 'USER_DEVICE',
-            entityId: updated.id,
-            beforeJson: JSON.stringify({
-              label: existing.label,
-              osName: existing.osName,
-              verificationStatus: existing.verificationStatus,
-              active: existing.active,
-            }),
-            afterJson: JSON.stringify({
-              label: updated.label,
-              osName: updated.osName,
-              verificationStatus: updated.verificationStatus,
-              active: updated.active,
-            }),
-          },
-        });
-
-        return updated;
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.userDevice.update({
+        where: { id: deviceId },
+        data: {
+          ...(dto.label !== undefined ? { label: dto.label } : {}),
+          ...(dto.osName !== undefined ? { osName: dto.osName } : {}),
+          ...(dto.active !== undefined ? { active: dto.active } : {}),
+        },
       });
-    } catch (error) {
-      if (this.isUniqueConstraintError(error)) {
-        throw new ConflictException(
-          'This RustDesk ID is already registered in SmartDesk',
-        );
-      }
-      throw error;
-    }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: 'DEVICE_UPDATED',
+          entityType: 'USER_DEVICE',
+          entityId: updated.id,
+          beforeJson: JSON.stringify({
+            label: existing.label,
+            osName: existing.osName,
+            verificationStatus: existing.verificationStatus,
+            active: existing.active,
+          }),
+          afterJson: JSON.stringify({
+            label: updated.label,
+            osName: updated.osName,
+            verificationStatus: updated.verificationStatus,
+            active: updated.active,
+          }),
+        },
+      });
+
+      return updated;
+    });
   }
 
   async verifyDevice(
@@ -347,10 +278,7 @@ export class RemoteSupportService {
     dto: VerifyDeviceDto,
     now = new Date(),
   ): Promise<UserDeviceSnapshot> {
-    if (
-      !actor.roles.includes('SUPERVISOR') &&
-      !actor.roles.includes('ADMIN')
-    ) {
+    if (!actor.roles.includes('SUPERVISOR') && !actor.roles.includes('ADMIN')) {
       throw new ForbiddenException(
         'Device ownership verification requires SUPERVISOR or ADMIN role',
       );
@@ -401,7 +329,7 @@ export class RemoteSupportService {
             dto.verificationStatus === 'VERIFIED'
               ? `Thiết bị "${device.label}" đã được xác minh`
               : `Cập nhật trạng thái xác minh thiết bị "${device.label}" (${dto.verificationStatus})`,
-          message: `${actor.fullName} đã cập nhật trạng thái xác minh thiết bị "${device.label}" (ID: ${this.maskRustdeskId(device.rustdeskId)}) sang ${dto.verificationStatus}. Ghi chú: ${dto.reason}`,
+          message: `${actor.fullName} đã cập nhật trạng thái xác minh thiết bị "${device.label}" sang ${dto.verificationStatus}. Ghi chú: ${dto.reason}`,
           createdAt: now,
         },
       });
@@ -418,6 +346,9 @@ export class RemoteSupportService {
           }),
           afterJson: JSON.stringify({
             verificationStatus: device.verificationStatus,
+            ...(dto.verificationMethod
+              ? { verificationMethod: dto.verificationMethod }
+              : {}),
           }),
           createdAt: now,
         },
@@ -426,13 +357,7 @@ export class RemoteSupportService {
       return device;
     });
 
-    return {
-      ...updated,
-      rustdeskId:
-        actor.id === updated.ownerId
-          ? updated.rustdeskId
-          : this.maskRustdeskId(updated.rustdeskId),
-    };
+    return updated;
   }
 
   /* =========================================================================
@@ -497,9 +422,9 @@ export class RemoteSupportService {
 
       const content = dto.remoteSupportRequested
         ? device
-          ? `Người gửi bật yêu cầu Hỗ trợ từ xa qua RustDesk · Thiết bị: ${device.label}`
-          : 'Người gửi bật yêu cầu Hỗ trợ từ xa qua RustDesk'
-        : 'Người gửi tắt yêu cầu Hỗ trợ từ xa qua RustDesk';
+          ? `Người gửi bật yêu cầu hỗ trợ từ xa · Thiết bị: ${device.label}`
+          : 'Người gửi bật yêu cầu hỗ trợ từ xa'
+        : 'Người gửi tắt yêu cầu hỗ trợ từ xa';
 
       await tx.ticketActivity.create({
         data: {
@@ -569,7 +494,7 @@ export class RemoteSupportService {
       );
     }
 
-    const [rawRequesterDevices, sessions, rustdeskConfig] = await Promise.all([
+    const [requesterDevices, sessions, remoteConfig] = await Promise.all([
       this.prisma.userDevice.findMany({
         where: {
           ownerId: ticket.requesterId,
@@ -580,7 +505,9 @@ export class RemoteSupportService {
       this.prisma.remoteSupportSession.findMany({
         where: { ticketId },
         include: {
-          ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
+          ticket: {
+            select: { id: true, code: true, title: true, assigneeId: true },
+          },
           device: true,
           requester: { select: { id: true, fullName: true, email: true } },
           technician: { select: { id: true, fullName: true, email: true } },
@@ -590,43 +517,16 @@ export class RemoteSupportService {
       this.getClientConfig(),
     ]);
 
-    // Determine which deviceIds are currently unlocked for this assigned Technician via an APPROVED or IN_PROGRESS session
-    const unlockedDeviceIdsForTech = new Set<string>();
-    if (isAssignedTechnician) {
-      for (const s of sessions) {
-        if (
-          s.technicianId === user.id &&
-          (s.status === 'APPROVED' || s.status === 'IN_PROGRESS')
-        ) {
-          unlockedDeviceIdsForTech.add(s.deviceId);
-        }
-      }
-    }
-
-    const redactDeviceForViewer = (
-      dev: UserDeviceSnapshot,
-    ): Omit<UserDeviceSnapshot, 'rustdeskId'> & { rustdeskId: string | null } => {
-      if (isOwnerRequester || unlockedDeviceIdsForTech.has(dev.id)) {
-        return dev;
-      }
-      return {
-        ...dev,
-        rustdeskId: null,
-      };
-    };
-
     return {
       ticketId: ticket.id,
       ticketCode: ticket.code,
       ticketStatus: ticket.status,
       remoteSupportRequested: ticket.remoteSupportRequested,
       preferredDeviceId: ticket.preferredDeviceId,
-      preferredDevice: ticket.preferredDevice
-        ? redactDeviceForViewer(ticket.preferredDevice)
-        : null,
-      requesterDevices: rawRequesterDevices.map(redactDeviceForViewer),
+      preferredDevice: ticket.preferredDevice,
+      requesterDevices,
       sessions: sessions.map((s) => this.toSessionSnapshot(s, user)),
-      rustdeskConfig,
+      remoteConfig,
       consentBoundaryNotice: SMARTDESK_CONSENT_BOUNDARY_NOTICE,
     };
   }
@@ -641,9 +541,7 @@ export class RemoteSupportService {
 
     const config = await this.getClientConfig();
     if (!config.enabled) {
-      throw new ConflictException(
-        'RustDesk Remote Support integration is currently disabled by Administrator',
-      );
+      throw new ConflictException('Remote Support is currently disabled');
     }
 
     await this.expireStaleApprovedSessions(now, ticketId);
@@ -737,7 +635,7 @@ export class RemoteSupportService {
             actorId: user.id,
             type: 'COMMENT',
             visibility: 'PUBLIC',
-            content: `[RustDesk Remote Support] Kỹ thuật viên ${user.fullName} gửi yêu cầu kết nối tới thiết bị "${device.label}". Đang chờ Người gửi chấp thuận${noteSuffix}`,
+            content: `[Remote Support] Kỹ thuật viên ${user.fullName} gửi yêu cầu hỗ trợ thiết bị "${device.label}". Đang chờ Người gửi chấp thuận${noteSuffix}`,
             createdAt: now,
           },
         });
@@ -748,7 +646,7 @@ export class RemoteSupportService {
             ticketId: ticket.id,
             eventKey: `remote_session:${session.id}:requested`,
             title: `Yêu cầu hỗ trợ từ xa (${ticket.code})`,
-            message: `Kỹ thuật viên ${user.fullName} đề nghị kết nối RustDesk tới thiết bị "${device.label}". Vui lòng mở Ticket để Chấp thuận hoặc Từ chối.`,
+            message: `Kỹ thuật viên ${user.fullName} đề nghị hỗ trợ thiết bị "${device.label}". Vui lòng mở Ticket để Chấp thuận hoặc Từ chối.`,
             createdAt: now,
           },
         });
@@ -817,7 +715,9 @@ export class RemoteSupportService {
       );
     }
     if (!['ASSIGNED', 'IN_PROGRESS'].includes(existing.ticket.status)) {
-      throw new ConflictException('Ticket is no longer open for remote support');
+      throw new ConflictException(
+        'Ticket is no longer open for remote support',
+      );
     }
 
     if (
@@ -834,64 +734,68 @@ export class RemoteSupportService {
       now.getTime() + config.approvalTtlMinutes * 60_000,
     );
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      // Atomic conditional transition: ensures only one concurrent approve/reject/cancel wins
-      const session = await tx.remoteSupportSession.update({
-        where: { id: sessionId, requesterId: user.id, status: 'REQUESTED' },
-        data: {
-          status: 'APPROVED',
-          approvedAt: now,
-          approvalExpiresAt,
-        },
-        include: {
-          ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
-          device: true,
-          requester: { select: { id: true, fullName: true, email: true } },
-          technician: { select: { id: true, fullName: true, email: true } },
-        },
-      });
-
-      await tx.ticketActivity.create({
-        data: {
-          ticketId: session.ticketId,
-          actorId: user.id,
-          type: 'COMMENT',
-          visibility: 'PUBLIC',
-          content: `[Remote Support] Người gửi ${user.fullName} đã CHẤP THUẬN phiên hỗ trợ từ xa trên thiết bị "${existing.device.label}" (hiệu lực ${config.approvalTtlMinutes} phút đến ${approvalExpiresAt.toLocaleTimeString('vi-VN')}). Quyền điều khiển thực tế vẫn do máy đích kiểm soát.`,
-          createdAt: now,
-        },
-      });
-
-      await tx.notification.create({
-        data: {
-          userId: session.technicianId,
-          ticketId: session.ticketId,
-          eventKey: `remote_session:${session.id}:approved`,
-          title: `Đã chấp thuận hỗ trợ từ xa (${session.ticket.code})`,
-          message: `${user.fullName} đã chấp thuận phiên hỗ trợ từ xa tới thiết bị "${existing.device.label}". Mở chi tiết Ticket để kết nối trong thời hạn ${config.approvalTtlMinutes} phút.`,
-          createdAt: now,
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          ticketId: session.ticketId,
-          action: 'REMOTE_SESSION_APPROVED',
-          entityType: 'REMOTE_SUPPORT_SESSION',
-          entityId: session.id,
-          beforeJson: JSON.stringify({ status: 'REQUESTED' }),
-          afterJson: JSON.stringify({
+    const updated = await this.prisma
+      .$transaction(async (tx) => {
+        // Atomic conditional transition: ensures only one concurrent approve/reject/cancel wins
+        const session = await tx.remoteSupportSession.update({
+          where: { id: sessionId, requesterId: user.id, status: 'REQUESTED' },
+          data: {
             status: 'APPROVED',
-            approvedAt: now.toISOString(),
-            approvalExpiresAt: approvalExpiresAt.toISOString(),
-          }),
-          createdAt: now,
-        },
-      });
+            approvedAt: now,
+            approvalExpiresAt,
+          },
+          include: {
+            ticket: {
+              select: { id: true, code: true, title: true, assigneeId: true },
+            },
+            device: true,
+            requester: { select: { id: true, fullName: true, email: true } },
+            technician: { select: { id: true, fullName: true, email: true } },
+          },
+        });
 
-      return session;
-    }).catch((error: unknown) => this.rethrowTransitionConflict(error));
+        await tx.ticketActivity.create({
+          data: {
+            ticketId: session.ticketId,
+            actorId: user.id,
+            type: 'COMMENT',
+            visibility: 'PUBLIC',
+            content: `[Remote Support] Người gửi ${user.fullName} đã CHẤP THUẬN phiên hỗ trợ từ xa trên thiết bị "${existing.device.label}" (hiệu lực ${config.approvalTtlMinutes} phút đến ${approvalExpiresAt.toLocaleTimeString('vi-VN')}). Quyền điều khiển thực tế vẫn do máy đích kiểm soát.`,
+            createdAt: now,
+          },
+        });
+
+        await tx.notification.create({
+          data: {
+            userId: session.technicianId,
+            ticketId: session.ticketId,
+            eventKey: `remote_session:${session.id}:approved`,
+            title: `Đã chấp thuận hỗ trợ từ xa (${session.ticket.code})`,
+            message: `${user.fullName} đã chấp thuận phiên hỗ trợ từ xa tới thiết bị "${existing.device.label}". Mở chi tiết Ticket để kết nối trong thời hạn ${config.approvalTtlMinutes} phút.`,
+            createdAt: now,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actorId: user.id,
+            ticketId: session.ticketId,
+            action: 'REMOTE_SESSION_APPROVED',
+            entityType: 'REMOTE_SUPPORT_SESSION',
+            entityId: session.id,
+            beforeJson: JSON.stringify({ status: 'REQUESTED' }),
+            afterJson: JSON.stringify({
+              status: 'APPROVED',
+              approvedAt: now.toISOString(),
+              approvalExpiresAt: approvalExpiresAt.toISOString(),
+            }),
+            createdAt: now,
+          },
+        });
+
+        return session;
+      })
+      .catch((error: unknown) => this.rethrowTransitionConflict(error));
 
     return this.toSessionSnapshot(updated, user);
   }
@@ -928,66 +832,70 @@ export class RemoteSupportService {
       );
     }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const session = await tx.remoteSupportSession.update({
-        where: { id: sessionId, requesterId: user.id, status: 'REQUESTED' },
-        data: {
-          status: 'REJECTED',
-          rejectedAt: now,
-          endedAt: now,
-          rejectionReason: dto.reason ?? null,
-        },
-        include: {
-          ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
-          device: true,
-          requester: { select: { id: true, fullName: true, email: true } },
-          technician: { select: { id: true, fullName: true, email: true } },
-        },
-      });
-
-      const reasonSuffix = dto.reason ? ` · Lý do: ${dto.reason}` : '';
-      await tx.ticketActivity.create({
-        data: {
-          ticketId: session.ticketId,
-          actorId: user.id,
-          type: 'COMMENT',
-          visibility: 'PUBLIC',
-          content: `[Remote Support] Người gửi ${user.fullName} đã TỪ CHỐI yêu cầu hỗ trợ từ xa${reasonSuffix}`,
-          createdAt: now,
-        },
-      });
-
-      await tx.notification.create({
-        data: {
-          userId: session.technicianId,
-          ticketId: session.ticketId,
-          eventKey: `remote_session:${session.id}:rejected`,
-          title: `Từ chối hỗ trợ từ xa (${session.ticket.code})`,
-          message: `${user.fullName} đã từ chối yêu cầu hỗ trợ từ xa${reasonSuffix}.`,
-          createdAt: now,
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          ticketId: session.ticketId,
-          action: 'REMOTE_SESSION_REJECTED',
-          entityType: 'REMOTE_SUPPORT_SESSION',
-          entityId: session.id,
-          reason: dto.reason,
-          beforeJson: JSON.stringify({ status: 'REQUESTED' }),
-          afterJson: JSON.stringify({
+    const updated = await this.prisma
+      .$transaction(async (tx) => {
+        const session = await tx.remoteSupportSession.update({
+          where: { id: sessionId, requesterId: user.id, status: 'REQUESTED' },
+          data: {
             status: 'REJECTED',
-            rejectedAt: now.toISOString(),
+            rejectedAt: now,
+            endedAt: now,
             rejectionReason: dto.reason ?? null,
-          }),
-          createdAt: now,
-        },
-      });
+          },
+          include: {
+            ticket: {
+              select: { id: true, code: true, title: true, assigneeId: true },
+            },
+            device: true,
+            requester: { select: { id: true, fullName: true, email: true } },
+            technician: { select: { id: true, fullName: true, email: true } },
+          },
+        });
 
-      return session;
-    }).catch((error: unknown) => this.rethrowTransitionConflict(error));
+        const reasonSuffix = dto.reason ? ` · Lý do: ${dto.reason}` : '';
+        await tx.ticketActivity.create({
+          data: {
+            ticketId: session.ticketId,
+            actorId: user.id,
+            type: 'COMMENT',
+            visibility: 'PUBLIC',
+            content: `[Remote Support] Người gửi ${user.fullName} đã TỪ CHỐI yêu cầu hỗ trợ từ xa${reasonSuffix}`,
+            createdAt: now,
+          },
+        });
+
+        await tx.notification.create({
+          data: {
+            userId: session.technicianId,
+            ticketId: session.ticketId,
+            eventKey: `remote_session:${session.id}:rejected`,
+            title: `Từ chối hỗ trợ từ xa (${session.ticket.code})`,
+            message: `${user.fullName} đã từ chối yêu cầu hỗ trợ từ xa${reasonSuffix}.`,
+            createdAt: now,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actorId: user.id,
+            ticketId: session.ticketId,
+            action: 'REMOTE_SESSION_REJECTED',
+            entityType: 'REMOTE_SUPPORT_SESSION',
+            entityId: session.id,
+            reason: dto.reason,
+            beforeJson: JSON.stringify({ status: 'REQUESTED' }),
+            afterJson: JSON.stringify({
+              status: 'REJECTED',
+              rejectedAt: now.toISOString(),
+              rejectionReason: dto.reason ?? null,
+            }),
+            createdAt: now,
+          },
+        });
+
+        return session;
+      })
+      .catch((error: unknown) => this.rethrowTransitionConflict(error));
 
     return this.toSessionSnapshot(updated, user);
   }
@@ -1034,7 +942,9 @@ export class RemoteSupportService {
       );
     }
     if (!['ASSIGNED', 'IN_PROGRESS'].includes(existing.ticket.status)) {
-      throw new ConflictException('Ticket is no longer open for remote support');
+      throw new ConflictException(
+        'Ticket is no longer open for remote support',
+      );
     }
 
     if (existing.approvalExpiresAt && existing.approvalExpiresAt <= now) {
@@ -1080,58 +990,62 @@ export class RemoteSupportService {
       );
     }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const session = await tx.remoteSupportSession.update({
-        where: {
-          id: sessionId,
-          technicianId: user.id,
-          status: 'APPROVED',
-          OR: [
-            { approvalExpiresAt: null },
-            { approvalExpiresAt: { gt: now } },
-          ],
-        },
-        data: {
-          status: 'IN_PROGRESS',
-          startedAt: now,
-        },
-        include: {
-          ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
-          device: true,
-          requester: { select: { id: true, fullName: true, email: true } },
-          technician: { select: { id: true, fullName: true, email: true } },
-        },
-      });
-
-      await tx.ticketActivity.create({
-        data: {
-          ticketId: session.ticketId,
-          actorId: user.id,
-          type: 'COMMENT',
-          visibility: 'PUBLIC',
-          content: `[Remote Support] Kỹ thuật viên ${user.fullName} xác nhận ĐANG HỖ TRỢ TỪ XA (IN_PROGRESS) trên thiết bị "${existing.device.label}".`,
-          createdAt: now,
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          ticketId: session.ticketId,
-          action: 'REMOTE_SESSION_STARTED',
-          entityType: 'REMOTE_SUPPORT_SESSION',
-          entityId: session.id,
-          beforeJson: JSON.stringify({ status: 'APPROVED' }),
-          afterJson: JSON.stringify({
+    const updated = await this.prisma
+      .$transaction(async (tx) => {
+        const session = await tx.remoteSupportSession.update({
+          where: {
+            id: sessionId,
+            technicianId: user.id,
+            status: 'APPROVED',
+            OR: [
+              { approvalExpiresAt: null },
+              { approvalExpiresAt: { gt: now } },
+            ],
+          },
+          data: {
             status: 'IN_PROGRESS',
-            startedAt: now.toISOString(),
-          }),
-          createdAt: now,
-        },
-      });
+            startedAt: now,
+          },
+          include: {
+            ticket: {
+              select: { id: true, code: true, title: true, assigneeId: true },
+            },
+            device: true,
+            requester: { select: { id: true, fullName: true, email: true } },
+            technician: { select: { id: true, fullName: true, email: true } },
+          },
+        });
 
-      return session;
-    }).catch((error: unknown) => this.rethrowTransitionConflict(error));
+        await tx.ticketActivity.create({
+          data: {
+            ticketId: session.ticketId,
+            actorId: user.id,
+            type: 'COMMENT',
+            visibility: 'PUBLIC',
+            content: `[Remote Support] Kỹ thuật viên ${user.fullName} xác nhận ĐANG HỖ TRỢ TỪ XA (IN_PROGRESS) trên thiết bị "${existing.device.label}".`,
+            createdAt: now,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actorId: user.id,
+            ticketId: session.ticketId,
+            action: 'REMOTE_SESSION_STARTED',
+            entityType: 'REMOTE_SUPPORT_SESSION',
+            entityId: session.id,
+            beforeJson: JSON.stringify({ status: 'APPROVED' }),
+            afterJson: JSON.stringify({
+              status: 'IN_PROGRESS',
+              startedAt: now.toISOString(),
+            }),
+            createdAt: now,
+          },
+        });
+
+        return session;
+      })
+      .catch((error: unknown) => this.rethrowTransitionConflict(error));
 
     return this.toSessionSnapshot(updated, user);
   }
@@ -1145,7 +1059,9 @@ export class RemoteSupportService {
     const existing = await this.prisma.remoteSupportSession.findUnique({
       where: { id: sessionId },
       include: {
-        ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
+        ticket: {
+          select: { id: true, code: true, title: true, assigneeId: true },
+        },
         device: true,
       },
     });
@@ -1173,68 +1089,72 @@ export class RemoteSupportService {
       );
     }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const session = await tx.remoteSupportSession.update({
-        where: { id: sessionId, status: 'IN_PROGRESS' },
-        data: {
-          status: 'COMPLETED',
-          endedAt: now,
-          resultSummary: dto.resultSummary,
-        },
-        include: {
-          ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
-          device: true,
-          requester: { select: { id: true, fullName: true, email: true } },
-          technician: { select: { id: true, fullName: true, email: true } },
-        },
-      });
-
-      await tx.ticketActivity.create({
-        data: {
-          ticketId: session.ticketId,
-          actorId: user.id,
-          type: 'COMMENT',
-          visibility: 'PUBLIC',
-          content: `[Remote Support] Hoàn tất phiên hỗ trợ từ xa trên thiết bị "${existing.device.label}" · Kết quả: ${dto.resultSummary}`,
-          createdAt: now,
-        },
-      });
-
-      const notifyTargetUserId = isOwnerTechnician
-        ? session.requesterId
-        : session.technicianId;
-
-      await tx.notification.create({
-        data: {
-          userId: notifyTargetUserId,
-          ticketId: session.ticketId,
-          eventKey: `remote_session:${session.id}:completed`,
-          title: `Hoàn tất phiên hỗ trợ từ xa (${session.ticket.code})`,
-          message: `Phiên hỗ trợ từ xa trên thiết bị "${existing.device.label}" đã kết thúc. Kết quả: ${dto.resultSummary}`,
-          createdAt: now,
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          ticketId: session.ticketId,
-          action: 'REMOTE_SESSION_COMPLETED',
-          entityType: 'REMOTE_SUPPORT_SESSION',
-          entityId: session.id,
-          reason: dto.resultSummary,
-          beforeJson: JSON.stringify({ status: 'IN_PROGRESS' }),
-          afterJson: JSON.stringify({
+    const updated = await this.prisma
+      .$transaction(async (tx) => {
+        const session = await tx.remoteSupportSession.update({
+          where: { id: sessionId, status: 'IN_PROGRESS' },
+          data: {
             status: 'COMPLETED',
-            endedAt: now.toISOString(),
+            endedAt: now,
             resultSummary: dto.resultSummary,
-          }),
-          createdAt: now,
-        },
-      });
+          },
+          include: {
+            ticket: {
+              select: { id: true, code: true, title: true, assigneeId: true },
+            },
+            device: true,
+            requester: { select: { id: true, fullName: true, email: true } },
+            technician: { select: { id: true, fullName: true, email: true } },
+          },
+        });
 
-      return session;
-    }).catch((error: unknown) => this.rethrowTransitionConflict(error));
+        await tx.ticketActivity.create({
+          data: {
+            ticketId: session.ticketId,
+            actorId: user.id,
+            type: 'COMMENT',
+            visibility: 'PUBLIC',
+            content: `[Remote Support] Hoàn tất phiên hỗ trợ từ xa trên thiết bị "${existing.device.label}" · Kết quả: ${dto.resultSummary}`,
+            createdAt: now,
+          },
+        });
+
+        const notifyTargetUserId = isOwnerTechnician
+          ? session.requesterId
+          : session.technicianId;
+
+        await tx.notification.create({
+          data: {
+            userId: notifyTargetUserId,
+            ticketId: session.ticketId,
+            eventKey: `remote_session:${session.id}:completed`,
+            title: `Hoàn tất phiên hỗ trợ từ xa (${session.ticket.code})`,
+            message: `Phiên hỗ trợ từ xa trên thiết bị "${existing.device.label}" đã kết thúc. Kết quả: ${dto.resultSummary}`,
+            createdAt: now,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actorId: user.id,
+            ticketId: session.ticketId,
+            action: 'REMOTE_SESSION_COMPLETED',
+            entityType: 'REMOTE_SUPPORT_SESSION',
+            entityId: session.id,
+            reason: dto.resultSummary,
+            beforeJson: JSON.stringify({ status: 'IN_PROGRESS' }),
+            afterJson: JSON.stringify({
+              status: 'COMPLETED',
+              endedAt: now.toISOString(),
+              resultSummary: dto.resultSummary,
+            }),
+            createdAt: now,
+          },
+        });
+
+        return session;
+      })
+      .catch((error: unknown) => this.rethrowTransitionConflict(error));
 
     this.liveSessions.delete(sessionId);
     return this.toSessionSnapshot(updated, user);
@@ -1249,7 +1169,9 @@ export class RemoteSupportService {
     const existing = await this.prisma.remoteSupportSession.findUnique({
       where: { id: sessionId },
       include: {
-        ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
+        ticket: {
+          select: { id: true, code: true, title: true, assigneeId: true },
+        },
         device: true,
       },
     });
@@ -1295,80 +1217,82 @@ export class RemoteSupportService {
         ? 'Người gửi chủ động hủy / kết thúc phiên hỗ trợ'
         : 'Kỹ thuật viên hủy yêu cầu hỗ trợ từ xa');
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const session = await tx.remoteSupportSession.update({
-        where: { id: sessionId, status: { in: ACTIVE_SESSION_STATUSES } },
-        data: {
-          status: 'CANCELLED',
-          endedAt: now,
-          cancelReason,
-        },
-        include: {
-          ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
-          device: true,
-          requester: { select: { id: true, fullName: true, email: true } },
-          technician: { select: { id: true, fullName: true, email: true } },
-        },
-      });
-
-      await tx.ticketActivity.create({
-        data: {
-          ticketId: session.ticketId,
-          actorId: user.id,
-          type: 'COMMENT',
-          visibility: 'PUBLIC',
-          content: `[Remote Support] Phiên hỗ trợ từ xa đã bị HỦY bởi ${user.fullName} (Từ trạng thái ${existing.status}) · Lý do: ${cancelReason}`,
-          createdAt: now,
-        },
-      });
-
-      const recipients = new Set<string>([
-        session.requesterId,
-        session.technicianId,
-      ]);
-      recipients.delete(user.id);
-
-      for (const recipientId of recipients) {
-        await tx.notification.create({
+    const updated = await this.prisma
+      .$transaction(async (tx) => {
+        const session = await tx.remoteSupportSession.update({
+          where: { id: sessionId, status: { in: ACTIVE_SESSION_STATUSES } },
           data: {
-            userId: recipientId,
+            status: 'CANCELLED',
+            endedAt: now,
+            cancelReason,
+          },
+          include: {
+            ticket: {
+              select: { id: true, code: true, title: true, assigneeId: true },
+            },
+            device: true,
+            requester: { select: { id: true, fullName: true, email: true } },
+            technician: { select: { id: true, fullName: true, email: true } },
+          },
+        });
+
+        await tx.ticketActivity.create({
+          data: {
             ticketId: session.ticketId,
-            eventKey: `remote_session:${session.id}:cancelled:${recipientId}`,
-            title: `Phiên hỗ trợ từ xa đã hủy (${session.ticket.code})`,
-            message: `${user.fullName} đã hủy phiên hỗ trợ từ xa trên thiết bị "${existing.device.label}". Lý do: ${cancelReason}`,
+            actorId: user.id,
+            type: 'COMMENT',
+            visibility: 'PUBLIC',
+            content: `[Remote Support] Phiên hỗ trợ từ xa đã bị HỦY bởi ${user.fullName} (Từ trạng thái ${existing.status}) · Lý do: ${cancelReason}`,
             createdAt: now,
           },
         });
-      }
 
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          ticketId: session.ticketId,
-          action: 'REMOTE_SESSION_CANCELLED',
-          entityType: 'REMOTE_SUPPORT_SESSION',
-          entityId: session.id,
-          reason: cancelReason,
-          beforeJson: JSON.stringify({ status: existing.status }),
-          afterJson: JSON.stringify({
-            status: 'CANCELLED',
-            endedAt: now.toISOString(),
-            cancelReason,
-          }),
-          createdAt: now,
-        },
-      });
+        const recipients = new Set<string>([
+          session.requesterId,
+          session.technicianId,
+        ]);
+        recipients.delete(user.id);
 
-      return session;
-    }).catch((error: unknown) => this.rethrowTransitionConflict(error));
+        for (const recipientId of recipients) {
+          await tx.notification.create({
+            data: {
+              userId: recipientId,
+              ticketId: session.ticketId,
+              eventKey: `remote_session:${session.id}:cancelled:${recipientId}`,
+              title: `Phiên hỗ trợ từ xa đã hủy (${session.ticket.code})`,
+              message: `${user.fullName} đã hủy phiên hỗ trợ từ xa trên thiết bị "${existing.device.label}". Lý do: ${cancelReason}`,
+              createdAt: now,
+            },
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            actorId: user.id,
+            ticketId: session.ticketId,
+            action: 'REMOTE_SESSION_CANCELLED',
+            entityType: 'REMOTE_SUPPORT_SESSION',
+            entityId: session.id,
+            reason: cancelReason,
+            beforeJson: JSON.stringify({ status: existing.status }),
+            afterJson: JSON.stringify({
+              status: 'CANCELLED',
+              endedAt: now.toISOString(),
+              cancelReason,
+            }),
+            createdAt: now,
+          },
+        });
+
+        return session;
+      })
+      .catch((error: unknown) => this.rethrowTransitionConflict(error));
 
     this.liveSessions.delete(sessionId);
     return this.toSessionSnapshot(updated, user);
   }
 
-  /* =========================================================================
-     2B. IN-BROWSER LIVE SCREEN STREAMING, LASER POINTER & WEB-TO-OS CONTROL
-  ========================================================================= */
+  /* Browser screen sharing and visual laser pointer only. No OS input bridge. */
 
   async getLiveSessionState(
     user: AuthenticatedUser,
@@ -1412,13 +1336,11 @@ export class RemoteSupportService {
 
     if (session.requesterId !== user.id) {
       throw new ForbiddenException(
-        'Only the ticket Requester can grant or revoke live screen & OS control permissions',
+        'Only the ticket Requester can grant or revoke screen sharing',
       );
     }
 
     const state = this.getOrCreateLiveState(session.id);
-    const previousControl = state.remoteControlEnabled;
-
     if (dto.streaming !== undefined) {
       state.streaming = dto.streaming;
       if (!dto.streaming) {
@@ -1434,41 +1356,6 @@ export class RemoteSupportService {
           renegotiateRequested: false,
         };
       }
-    }
-
-    if (dto.remoteControlEnabled !== undefined) {
-      state.remoteControlEnabled = dto.remoteControlEnabled;
-      if (!dto.remoteControlEnabled) {
-        state.pendingInputs = [];
-      }
-    }
-
-    if (dto.executeOnHostOs !== undefined) {
-      state.executeOnHostOs = dto.executeOnHostOs;
-    }
-
-    if (
-      dto.remoteControlEnabled !== undefined &&
-      dto.remoteControlEnabled !== previousControl
-    ) {
-      await this.prisma.auditLog.create({
-        data: {
-          actorId: user.id,
-          ticketId: session.ticketId,
-          action: dto.remoteControlEnabled
-            ? 'REMOTE_WEB_CONTROL_GRANTED'
-            : 'REMOTE_WEB_CONTROL_REVOKED',
-          entityType: 'REMOTE_SUPPORT_SESSION',
-          entityId: session.id,
-          beforeJson: JSON.stringify({
-            remoteControlEnabled: previousControl,
-          }),
-          afterJson: JSON.stringify({
-            remoteControlEnabled: state.remoteControlEnabled,
-            executeOnHostOs: state.executeOnHostOs,
-          }),
-        },
-      });
     }
 
     return state;
@@ -1490,7 +1377,11 @@ export class RemoteSupportService {
 
     const state = this.getOrCreateLiveState(session.id);
     const nowMs = Date.now();
-    state.streaming = true;
+    if (!state.streaming) {
+      throw new ConflictException(
+        'Requester must grant browser screen sharing first',
+      );
+    }
     state.frameDataUrl = dto.frameDataUrl;
     state.frameWidth = dto.width;
     state.frameHeight = dto.height;
@@ -1515,11 +1406,13 @@ export class RemoteSupportService {
 
     const state = this.getOrCreateLiveState(session.id);
     const nowMs = Date.now();
-
-    if (dto.kind !== 'LASER' && !state.remoteControlEnabled) {
+    if (dto.kind !== 'LASER') {
       throw new ForbiddenException(
-        'Người gửi chưa bật công tắc "Cho phép Điều khiển Chuột & Bàn phím" trên phiên này (Chỉ có thể dùng Tia Laser chỉ dẫn)',
+        'OS input control requires SmartDesk Remote Agent',
       );
+    }
+    if (!state.streaming) {
+      throw new ConflictException('Requester is not sharing their screen');
     }
 
     if (dto.xRatio !== undefined && dto.yRatio !== undefined) {
@@ -1532,39 +1425,15 @@ export class RemoteSupportService {
       };
     }
 
-    let executedOnOs = false;
-    if (
-      dto.kind !== 'LASER' &&
-      state.remoteControlEnabled &&
-      state.executeOnHostOs
-    ) {
-      executedOnOs = Win32InputBridge.execute({
-        kind: dto.kind,
-        xRatio: dto.xRatio,
-        yRatio: dto.yRatio,
-        key: dto.key,
-        text: dto.text,
-      });
-    }
-
     const eventRecord: RemoteInputEventRecord = {
       id: randomUUID(),
       kind: dto.kind,
       xRatio: dto.xRatio,
       yRatio: dto.yRatio,
-      key: dto.key,
-      text: dto.text,
       actorName: user.fullName,
-      executedOnOs,
+      executedOnOs: false,
       createdAt: nowMs,
     };
-
-    if (dto.kind !== 'LASER') {
-      state.recentInputs = [eventRecord, ...state.recentInputs].slice(0, 15);
-      if (!executedOnOs) {
-        state.pendingInputs = [...state.pendingInputs, eventRecord].slice(-30);
-      }
-    }
 
     return { event: eventRecord };
   }
@@ -1649,8 +1518,6 @@ export class RemoteSupportService {
     const initial: LiveSessionStateSnapshot = {
       sessionId,
       streaming: false,
-      remoteControlEnabled: false,
-      executeOnHostOs: true,
       frameDataUrl: null,
       frameWidth: 1280,
       frameHeight: 720,
@@ -1676,6 +1543,7 @@ export class RemoteSupportService {
     user: AuthenticatedUser,
     sessionId: string,
   ) {
+    await this.expireStaleApprovedSessions(new Date());
     const session = await this.prisma.remoteSupportSession.findUnique({
       where: { id: sessionId },
       select: {
@@ -1685,6 +1553,7 @@ export class RemoteSupportService {
         technicianId: true,
         status: true,
         approvalExpiresAt: true,
+        ticket: { select: { assigneeId: true } },
       },
     });
 
@@ -1695,7 +1564,9 @@ export class RemoteSupportService {
     const canAccess =
       user.roles.includes('SUPERVISOR') ||
       (user.roles.includes('REQUESTER') && session.requesterId === user.id) ||
-      (user.roles.includes('TECHNICIAN') && session.technicianId === user.id);
+      (user.roles.includes('TECHNICIAN') &&
+        session.technicianId === user.id &&
+        session.ticket.assigneeId === user.id);
 
     if (!canAccess) {
       throw new ForbiddenException(
@@ -1748,7 +1619,9 @@ export class RemoteSupportService {
       this.prisma.remoteSupportSession.findMany({
         where,
         include: {
-          ticket: { select: { id: true, code: true, title: true, assigneeId: true } },
+          ticket: {
+            select: { id: true, code: true, title: true, assigneeId: true },
+          },
           device: true,
           requester: { select: { id: true, fullName: true, email: true } },
           technician: { select: { id: true, fullName: true, email: true } },
@@ -1878,7 +1751,12 @@ export class RemoteSupportService {
   }
 
   private rethrowTransitionConflict(error: unknown): never {
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') {
+    if (
+      error &&
+      typeof error === 'object' &&
+      'code' in error &&
+      error.code === 'P2025'
+    ) {
       throw new ConflictException('Session changed. Reload and try again');
     }
     throw error;
@@ -1902,30 +1780,22 @@ export class RemoteSupportService {
       rejectedAt: Date | null;
       startedAt: Date | null;
       endedAt: Date | null;
-      ticket: { id: string; code: string; title: string; assigneeId?: string | null };
+      ticket: {
+        id: string;
+        code: string;
+        title: string;
+        assigneeId?: string | null;
+      };
       device: {
         id: string;
         label: string;
-        rustdeskId: string;
         osName: string | null;
       };
       requester: { id: string; fullName: string; email?: string };
       technician: { id: string; fullName: string; email?: string };
     },
-    viewer: AuthenticatedUser,
+    _viewer: AuthenticatedUser,
   ): RemoteSessionSnapshot {
-    const isOwnerRequester =
-      viewer.roles.includes('REQUESTER') && session.requesterId === viewer.id;
-    const isAssignedTechnician =
-      viewer.roles.includes('TECHNICIAN') &&
-      session.technicianId === viewer.id &&
-      (session.ticket.assigneeId === undefined ||
-        session.ticket.assigneeId === viewer.id);
-    const canLaunchRustdesk =
-      isAssignedTechnician &&
-      (session.status === 'APPROVED' || session.status === 'IN_PROGRESS');
-    const canSeeRawRustdeskId = isOwnerRequester || canLaunchRustdesk;
-
     return {
       id: session.id,
       ticketId: session.ticketId,
@@ -1933,7 +1803,6 @@ export class RemoteSupportService {
       ticketTitle: session.ticket.title,
       deviceId: session.deviceId,
       deviceLabel: session.device.label,
-      rustdeskId: canSeeRawRustdeskId ? session.device.rustdeskId : null,
       deviceOsName: session.device.osName,
       requester: session.requester,
       technician: session.technician,
@@ -1948,12 +1817,6 @@ export class RemoteSupportService {
       rejectedAt: session.rejectedAt,
       startedAt: session.startedAt,
       endedAt: session.endedAt,
-      connectUri: canLaunchRustdesk
-        ? `rustdesk://${session.device.rustdeskId}`
-        : null,
-      cliCommand: canLaunchRustdesk
-        ? `rustdesk --connect ${session.device.rustdeskId}`
-        : null,
     };
   }
 
@@ -1984,9 +1847,9 @@ export class RemoteSupportService {
   private isUniqueConstraintError(error: unknown): boolean {
     return Boolean(
       error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        (error as { code?: string }).code === 'P2002',
+      typeof error === 'object' &&
+      'code' in error &&
+      (error as { code?: string }).code === 'P2002',
     );
   }
 }

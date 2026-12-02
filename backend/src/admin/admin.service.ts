@@ -23,7 +23,6 @@ import type {
   UpdateAdminCategoryDto,
   UpdateAdminDeviceDto,
   UpdateAdminUserDto,
-  UpdateRustdeskConfigDto,
   UpdateSlaPolicyDto,
 } from './dto/admin.dto.js';
 
@@ -59,7 +58,6 @@ export interface AdminSlaPolicyRecord {
 export interface AdminDeviceRecord {
   id: string;
   label: string;
-  rustdeskId: string;
   osName: string | null;
   verificationStatus: DeviceVerificationStatus;
   active: boolean;
@@ -71,19 +69,6 @@ export interface AdminDeviceRecord {
     email: string;
   };
   sessionCount: number;
-}
-
-export interface AdminRustdeskConfigRecord {
-  id: string;
-  singletonKey: string;
-  idServerHost: string;
-  relayServerHost: string;
-  publicKey: string | null;
-  approvalTtlMinutes: number;
-  clientGuideUrl: string | null;
-  enabled: boolean;
-  updatedById: string | null;
-  updatedAt: Date;
 }
 
 export interface AdminAuditLogRecord {
@@ -598,7 +583,6 @@ export class AdminService {
     if (query.search) {
       where.OR = [
         { label: { contains: query.search, mode: 'insensitive' } },
-        { rustdeskId: { contains: query.search, mode: 'insensitive' } },
         {
           owner: {
             OR: [
@@ -622,7 +606,6 @@ export class AdminService {
     return devices.map((d) => ({
       id: d.id,
       label: d.label,
-      rustdeskId: d.rustdeskId,
       osName: d.osName,
       verificationStatus: d.verificationStatus,
       active: d.active,
@@ -648,9 +631,6 @@ export class AdminService {
     if (dto.verificationStatus === 'VERIFIED') {
       if (!existing.active || dto.active === false) {
         throw new ConflictException('Inactive device cannot be verified');
-      }
-      if (dto.observedRustdeskId !== existing.rustdeskId) {
-        throw new BadRequestException('Observed RustDesk ID does not match registered device');
       }
     }
 
@@ -719,7 +699,6 @@ export class AdminService {
     return {
       id: updated.id,
       label: updated.label,
-      rustdeskId: updated.rustdeskId,
       osName: updated.osName,
       verificationStatus: updated.verificationStatus,
       active: updated.active,
@@ -728,82 +707,6 @@ export class AdminService {
       owner: updated.owner,
       sessionCount: updated._count?.remoteSessions ?? 0,
     };
-  }
-
-  async getRustdeskConfig(): Promise<AdminRustdeskConfigRecord> {
-    const existing = await this.prisma.rustdeskServerConfig.findUnique({
-      where: { singletonKey: 'PRIMARY' },
-    });
-
-    if (existing) {
-      return existing;
-    }
-
-    return this.prisma.rustdeskServerConfig.create({
-      data: {
-        singletonKey: 'PRIMARY',
-        idServerHost: '127.0.0.1:21116',
-        relayServerHost: '127.0.0.1:21117',
-        publicKey: null,
-        approvalTtlMinutes: 15,
-        clientGuideUrl: 'https://rustdesk.com/docs/en/client/',
-        enabled: false,
-      },
-    });
-  }
-
-  async updateRustdeskConfig(
-    actor: AuthenticatedUser,
-    dto: UpdateRustdeskConfigDto,
-  ): Promise<AdminRustdeskConfigRecord> {
-    const existing = await this.getRustdeskConfig();
-
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.rustdeskServerConfig.update({
-        where: { singletonKey: 'PRIMARY' },
-        data: {
-          idServerHost: dto.idServerHost,
-          ...(dto.relayServerHost !== undefined
-            ? { relayServerHost: dto.relayServerHost ?? dto.idServerHost }
-            : {}),
-          ...(dto.publicKey !== undefined ? { publicKey: dto.publicKey } : {}),
-          approvalTtlMinutes: dto.approvalTtlMinutes,
-          ...(dto.clientGuideUrl !== undefined
-            ? { clientGuideUrl: dto.clientGuideUrl }
-            : {}),
-          enabled: dto.enabled,
-          updatedById: actor.id,
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          actorId: actor.id,
-          action: 'RUSTDESK_CONFIG_UPDATED',
-          entityType: 'RUSTDESK_SERVER_CONFIG',
-          entityId: updated.id,
-          reason: dto.reason,
-          beforeJson: JSON.stringify({
-            idServerHost: existing.idServerHost,
-            relayServerHost: existing.relayServerHost,
-            publicKey: existing.publicKey,
-            approvalTtlMinutes: existing.approvalTtlMinutes,
-            clientGuideUrl: existing.clientGuideUrl,
-            enabled: existing.enabled,
-          }),
-          afterJson: JSON.stringify({
-            idServerHost: updated.idServerHost,
-            relayServerHost: updated.relayServerHost,
-            publicKey: updated.publicKey,
-            approvalTtlMinutes: updated.approvalTtlMinutes,
-            clientGuideUrl: updated.clientGuideUrl,
-            enabled: updated.enabled,
-          }),
-        },
-      });
-
-      return updated;
-    });
   }
 
   async listAuditLogs(

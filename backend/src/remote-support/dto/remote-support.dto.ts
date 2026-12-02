@@ -6,7 +6,6 @@ import type {
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const RUSTDESK_ID_REGEX = /^[0-9A-Za-z_-]{6,20}$/;
 
 const VALID_SESSION_STATUSES: ReadonlyArray<RemoteSessionStatus> = [
   'REQUESTED',
@@ -23,32 +22,12 @@ const VALID_VERIFICATION_STATUSES: ReadonlyArray<DeviceVerificationStatus> = [
   'REVOKED',
 ];
 
-export type RemoteInputKind =
-  | 'LASER'
-  | 'MOVE'
-  | 'LEFT_CLICK'
-  | 'RIGHT_CLICK'
-  | 'DOUBLE_CLICK'
-  | 'KEY'
-  | 'TEXT';
+export type RemoteInputKind = 'LASER';
 
-const VALID_INPUT_KINDS: ReadonlyArray<RemoteInputKind> = [
-  'LASER',
-  'MOVE',
-  'LEFT_CLICK',
-  'RIGHT_CLICK',
-  'DOUBLE_CLICK',
-  'KEY',
-  'TEXT',
-];
-
-function normalizeRustdeskId(raw: string): string {
-  return raw.replace(/\s+/g, '').trim();
-}
+const VALID_INPUT_KINDS: ReadonlyArray<RemoteInputKind> = ['LASER'];
 
 export class CreateDeviceDto {
   label!: string;
-  rustdeskId!: string;
   osName?: string;
 
   static validate(input: unknown): CreateDeviceDto {
@@ -68,23 +47,14 @@ export class CreateDeviceDto {
       );
     }
 
-    if (typeof record.rustdeskId !== 'string') {
-      throw new BadRequestException('rustdeskId is required');
-    }
-
-    const normalizedId = normalizeRustdeskId(record.rustdeskId);
-    if (!RUSTDESK_ID_REGEX.test(normalizedId)) {
-      throw new BadRequestException(
-        'rustdeskId must be 6 to 20 alphanumeric characters (spaces are stripped automatically)',
-      );
-    }
-
     const dto = new CreateDeviceDto();
     dto.label = record.label.trim();
-    dto.rustdeskId = normalizedId;
 
     if (record.osName !== undefined && record.osName !== null) {
-      if (typeof record.osName !== 'string' || record.osName.trim().length > 60) {
+      if (
+        typeof record.osName !== 'string' ||
+        record.osName.trim().length > 60
+      ) {
         throw new BadRequestException('osName must not exceed 60 characters');
       }
       const trimmedOs = record.osName.trim();
@@ -99,7 +69,6 @@ export class CreateDeviceDto {
 
 export class UpdateDeviceDto {
   label?: string;
-  rustdeskId?: string;
   osName?: string | null;
   active?: boolean;
 
@@ -123,20 +92,6 @@ export class UpdateDeviceDto {
         );
       }
       dto.label = record.label.trim();
-      hasField = true;
-    }
-
-    if (record.rustdeskId !== undefined) {
-      if (typeof record.rustdeskId !== 'string') {
-        throw new BadRequestException('rustdeskId must be a string');
-      }
-      const normalizedId = normalizeRustdeskId(record.rustdeskId);
-      if (!RUSTDESK_ID_REGEX.test(normalizedId)) {
-        throw new BadRequestException(
-          'rustdeskId must be 6 to 20 alphanumeric characters',
-        );
-      }
-      dto.rustdeskId = normalizedId;
       hasField = true;
     }
 
@@ -164,7 +119,9 @@ export class UpdateDeviceDto {
     }
 
     if (!hasField) {
-      throw new BadRequestException('At least one device field must be updated');
+      throw new BadRequestException(
+        'At least one device field must be updated',
+      );
     }
 
     return dto;
@@ -174,6 +131,7 @@ export class UpdateDeviceDto {
 export class VerifyDeviceDto {
   verificationStatus!: DeviceVerificationStatus;
   reason!: string;
+  verificationMethod?: 'IN_PERSON';
 
   static validate(input: unknown): VerifyDeviceDto {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -203,6 +161,17 @@ export class VerifyDeviceDto {
     }
 
     const dto = new VerifyDeviceDto();
+    if (record.verificationStatus === 'VERIFIED') {
+      if (
+        record.verificationMethod !== 'IN_PERSON' ||
+        record.reason.trim().length < 20
+      ) {
+        throw new BadRequestException(
+          'In-person verification evidence of at least 20 characters is required',
+        );
+      }
+      dto.verificationMethod = 'IN_PERSON';
+    }
     dto.verificationStatus =
       record.verificationStatus as DeviceVerificationStatus;
     dto.reason = record.reason.trim();
@@ -221,9 +190,7 @@ export class FlagTicketRemoteSupportDto {
 
     const record = input as Record<string, unknown>;
     if (typeof record.remoteSupportRequested !== 'boolean') {
-      throw new BadRequestException(
-        'remoteSupportRequested must be a boolean',
-      );
+      throw new BadRequestException('remoteSupportRequested must be a boolean');
     }
 
     const dto = new FlagTicketRemoteSupportDto();
@@ -420,7 +387,9 @@ export class RemoteSessionsQueryDto {
     if (record.page !== undefined && record.page !== '') {
       const parsed = Number(record.page);
       if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
-        throw new BadRequestException('page must be an integer between 1 and 1000');
+        throw new BadRequestException(
+          'page must be an integer between 1 and 1000',
+        );
       }
       dto.page = parsed;
     }
@@ -428,7 +397,9 @@ export class RemoteSessionsQueryDto {
     if (record.limit !== undefined && record.limit !== '') {
       const parsed = Number(record.limit);
       if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
-        throw new BadRequestException('limit must be an integer between 1 and 100');
+        throw new BadRequestException(
+          'limit must be an integer between 1 and 100',
+        );
       }
       dto.limit = parsed;
     }
@@ -465,7 +436,9 @@ export class NotificationsQueryDto {
     if (record.page !== undefined && record.page !== '') {
       const parsed = Number(record.page);
       if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
-        throw new BadRequestException('page must be an integer between 1 and 1000');
+        throw new BadRequestException(
+          'page must be an integer between 1 and 1000',
+        );
       }
       dto.page = parsed;
     }
@@ -473,7 +446,9 @@ export class NotificationsQueryDto {
     if (record.limit !== undefined && record.limit !== '') {
       const parsed = Number(record.limit);
       if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
-        throw new BadRequestException('limit must be an integer between 1 and 100');
+        throw new BadRequestException(
+          'limit must be an integer between 1 and 100',
+        );
       }
       dto.limit = parsed;
     }
@@ -528,8 +503,6 @@ export class PushLiveFrameDto {
 
 export class UpdateLiveControlSettingsDto {
   streaming?: boolean;
-  remoteControlEnabled?: boolean;
-  executeOnHostOs?: boolean;
 
   static validate(input: unknown): UpdateLiveControlSettingsDto {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -548,24 +521,16 @@ export class UpdateLiveControlSettingsDto {
       hasField = true;
     }
 
-    if (record.remoteControlEnabled !== undefined) {
-      if (typeof record.remoteControlEnabled !== 'boolean') {
-        throw new BadRequestException('remoteControlEnabled must be a boolean');
-      }
-      dto.remoteControlEnabled = record.remoteControlEnabled;
-      hasField = true;
-    }
-
-    if (record.executeOnHostOs !== undefined) {
-      if (typeof record.executeOnHostOs !== 'boolean') {
-        throw new BadRequestException('executeOnHostOs must be a boolean');
-      }
-      dto.executeOnHostOs = record.executeOnHostOs;
-      hasField = true;
+    if ('remoteControlEnabled' in record || 'executeOnHostOs' in record) {
+      throw new BadRequestException(
+        'OS control requires SmartDesk Remote Agent and is unavailable',
+      );
     }
 
     if (!hasField) {
-      throw new BadRequestException('At least one live setting must be provided');
+      throw new BadRequestException(
+        'At least one live setting must be provided',
+      );
     }
 
     return dto;
@@ -576,8 +541,6 @@ export class SendRemoteInputDto {
   kind!: RemoteInputKind;
   xRatio?: number;
   yRatio?: number;
-  key?: string;
-  text?: string;
 
   static validate(input: unknown): SendRemoteInputDto {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -613,22 +576,14 @@ export class SendRemoteInputDto {
       dto.yRatio = y;
     }
 
-    if (record.key !== undefined && record.key !== null) {
-      if (typeof record.key !== 'string' || record.key.trim().length > 30) {
-        throw new BadRequestException('key must be a string up to 30 chars');
-      }
-      dto.key = record.key.trim().toUpperCase();
+    if ('key' in record || 'text' in record) {
+      throw new BadRequestException(
+        'Keyboard input requires SmartDesk Remote Agent',
+      );
     }
 
-    if (record.text !== undefined && record.text !== null) {
-      if (
-        typeof record.text !== 'string' ||
-        record.text.length === 0 ||
-        record.text.length > 200
-      ) {
-        throw new BadRequestException('text must be between 1 and 200 characters');
-      }
-      dto.text = record.text;
+    if (dto.xRatio === undefined || dto.yRatio === undefined) {
+      throw new BadRequestException('Laser pointer requires xRatio and yRatio');
     }
 
     return dto;
@@ -728,7 +683,9 @@ export class WebRtcSignalDto {
     }
 
     if (!hasField) {
-      throw new BadRequestException('At least one WebRTC signal field is required');
+      throw new BadRequestException(
+        'At least one WebRTC signal field is required',
+      );
     }
 
     return dto;

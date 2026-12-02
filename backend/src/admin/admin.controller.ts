@@ -24,7 +24,6 @@ import {
   UpdateAdminCategoryDto,
   UpdateAdminDeviceDto,
   UpdateAdminUserDto,
-  UpdateRustdeskConfigDto,
   UpdateSlaPolicyDto,
 } from './dto/admin.dto.js';
 
@@ -142,24 +141,6 @@ export class AdminController {
       UpdateAdminDeviceDto.validate(body),
     );
     return { device };
-  }
-
-  @Get('rustdesk-config')
-  async getRustdeskConfig() {
-    const config = await this.adminService.getRustdeskConfig();
-    return { config };
-  }
-
-  @Patch('rustdesk-config')
-  async updateRustdeskConfig(
-    @Req() request: AuthenticatedRequest,
-    @Body() body: unknown,
-  ) {
-    const config = await this.adminService.updateRustdeskConfig(
-      request.user,
-      UpdateRustdeskConfigDto.validate(body),
-    );
-    return { config };
   }
 
   @Get('audit-logs')
