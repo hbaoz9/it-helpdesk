@@ -147,6 +147,11 @@ export default function TicketRemoteSupportPanel({
   const verified = context.requesterDevices.filter(
     (device) => device.active && device.verificationStatus === 'VERIFIED',
   );
+  const selectedVerifiedDeviceId = verified.some(
+    (device) => device.id === deviceId,
+  )
+    ? deviceId
+    : verified[0]?.id;
   const openTicket = [
     'NEW',
     'TRIAGED',
@@ -278,7 +283,7 @@ export default function TicketRemoteSupportPanel({
             <Select
               style={{ minWidth: 240 }}
               placeholder="Chọn thiết bị đã xác minh"
-              value={deviceId}
+              value={selectedVerifiedDeviceId}
               onChange={setDeviceId}
               options={verified.map((device) => ({
                 value: device.id,
@@ -288,14 +293,16 @@ export default function TicketRemoteSupportPanel({
             <Button
               type="primary"
               disabled={
-                !deviceId ||
-                !verified.some((device) => device.id === deviceId) ||
+                !selectedVerifiedDeviceId ||
                 busy ||
                 !context.remoteConfig.enabled
               }
               onClick={() =>
                 void act(
-                  () => requestRemoteSession(ticketId, { deviceId: deviceId! }),
+                  () =>
+                    requestRemoteSession(ticketId, {
+                      deviceId: selectedVerifiedDeviceId!,
+                    }),
                   'Đã gửi yêu cầu hỗ trợ.',
                 )
               }
