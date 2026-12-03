@@ -30,7 +30,9 @@ type SlaFilterValue = 'ALL' | 'ATTENTION' | SlaHealthStatus | 'UNKNOWN';
 
 const slaFilters: { value: SlaFilterValue; label: string }[] = [
   { value: 'ALL', label: 'Tất cả tình trạng SLA' },
-  { value: 'ATTENTION', label: 'Gần quá hạn' },
+  { value: 'ATTENTION', label: 'Cần chú ý (gần hoặc đã quá hạn)' },
+  { value: 'AT_RISK', label: 'Gần quá hạn' },
+  { value: 'BREACHED', label: 'Đã quá hạn' },
   { value: 'ON_TRACK', label: 'Còn thời gian' },
   { value: 'MET', label: 'Đạt hạn' },
   { value: 'EXCLUDED', label: 'Không tính SLA' },

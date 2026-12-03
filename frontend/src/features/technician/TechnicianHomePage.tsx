@@ -214,11 +214,11 @@ export default function TechnicianHomePage() {
     },
     {
       label: 'Gần quá hạn',
-      value: (summary?.slaAtRisk ?? 0) + (summary?.slaBreached ?? 0),
+      value: summary?.slaAtRisk ?? 0,
       caption: 'Sắp vượt SLA',
       icon: <ClockCircleOutlined />,
       tone: 'is-waiting',
-      onClick: () => navigate(`${INTERNAL_PATHS.technicianTickets}?slaStatus=ATTENTION`),
+      onClick: () => navigate(`${INTERNAL_PATHS.technicianTickets}?slaStatus=AT_RISK`),
     },
     {
       label: 'Đã giải quyết',
