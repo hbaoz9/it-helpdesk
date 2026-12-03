@@ -1,27 +1,585 @@
-.smartdesk-shell { min-height: 100vh; background: #f5f7fb; }
-.smartdesk-sider { height: 100vh; position: sticky; top: 0; background: #fff !important; border-right: 1px solid #e5eaf2; overflow: hidden; }
-.smartdesk-sidebar { height: 100vh; min-height: 0; display: flex; flex-direction: column; padding: 22px 12px 16px; background: #fff; overflow-y: auto; }
-.smartdesk-brand { display: flex; align-items: center; gap: 11px; padding: 0 12px 32px; color: #172b4d; text-decoration: none; }
-.smartdesk-brand strong { display: block; font-size: 20px; line-height: 1.2; }
-.smartdesk-brand small { color: #71809a; font-size: 11px; }
-.smartdesk-logo { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; color: #fff; background: linear-gradient(135deg, #20bfe0, #2563eb); font-size: 20px; font-weight: 800; }
-.smartdesk-sidebar-label { padding: 14px 20px 8px; color: #8b99ae; font-size: 10px; font-weight: 700; letter-spacing: .09em; }
-.smartdesk-sidebar .ant-menu { border: 0 !important; background: transparent; }
-.smartdesk-sidebar .ant-menu-item { margin: 2px 0; width: 100%; font-weight: 600; }
-.smartdesk-sidebar .ant-menu-item-selected { background: #eaf1ff !important; }
-.smartdesk-sidebar-spacer { flex: 1; }
-.smartdesk-sidebar-bottom { position: sticky; bottom: 0; margin-top: auto; border-top: 1px solid #e5eaf2; padding: 18px 12px 14px; background: #fff; color: #71809a; font-size: 12px; overflow-wrap: anywhere; }
-.smartdesk-main { min-width: 0; background: #f5f7fb; }
-.smartdesk-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; height: 76px; padding: 0 32px; line-height: normal; background: #fff; border-bottom: 1px solid #e5eaf2; }
-.smartdesk-header-left, .smartdesk-header-actions, .smartdesk-account { display: flex; align-items: center; gap: 12px; }
-.smartdesk-header-left { min-width: 0; }
-.smartdesk-eyebrow { color: #71809a; font-size: 11px; }
-.smartdesk-header h4 { margin: 2px 0 0 !important; }
-.smartdesk-breadcrumb { color: #71809a; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.smartdesk-breadcrumb strong { color: #344866; font-weight: 600; }
-.smartdesk-content { max-width: 1400px; width: 100%; margin: 0 auto; padding: 28px 32px 48px; }
-.smartdesk-menu-toggle { display: none; }
-.smartdesk-drawer .ant-drawer-body { padding: 0; }
-.smartdesk-drawer .smartdesk-sidebar { min-height: calc(100vh - 56px); }
-@media (max-width: 900px) { .smartdesk-sider { display: none; } .smartdesk-menu-toggle { display: inline-flex; } .smartdesk-header { padding: 0 18px; } .smartdesk-content { padding: 20px 16px; } }
-@media (max-width: 600px) { .smartdesk-account > span:not(.ant-avatar) { display: none; } .smartdesk-header { height: 66px; } .smartdesk-breadcrumb { font-size: 11px; } }
+/* ==========================================================================
+   AppShell — Linear v2 / Arc "Inset Viewport" Architecture
+   - Outer Frame & Sidebar: Deep Obsidian (#09090b)
+   - Main Workspace: Recessed 14px-rounded viewport (never merges into sidebar)
+   - Top Navbar: Generous 74px 3-zone Brushed Zinc surface (#f1f3f7)
+   ========================================================================== */
+
+.smartdesk-shell {
+  height: 100vh;
+  overflow: hidden;
+  background: #09090b !important;
+}
+
+/* Left Dark Obsidian Sidebar (Clean, independent column) */
+.smartdesk-sider {
+  height: 100vh;
+  background: #09090b !important;
+  border-right: 0 !important;
+  overflow: hidden;
+}
+
+.smartdesk-sidebar {
+  height: 100vh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 14px 16px 16px;
+  background: #09090b;
+  color: #e4e4e7;
+  overflow-y: auto;
+}
+
+.smartdesk-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px 18px;
+  color: #fafafa;
+  text-decoration: none;
+}
+
+.smartdesk-brand:hover {
+  color: #ffffff;
+}
+
+.smartdesk-brand strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: #fafafa;
+}
+
+.smartdesk-brand small {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #71717a;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  margin-top: 2px;
+}
+
+/* Sidebar Quick Command Trigger */
+.smartdesk-cmd-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  margin: 0 0 16px;
+  padding: 0 11px;
+  border-radius: 7px;
+  background: #141418;
+  border: 1px solid #25252b;
+  color: #a1a1aa;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.smartdesk-cmd-trigger:hover {
+  background: #1a1a20;
+  border-color: #3f3f46;
+  color: #f4f4f5;
+}
+
+.smartdesk-cmd-trigger-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.smartdesk-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #232329;
+  border: 1px solid #3f3f46;
+  border-bottom-width: 2px;
+  color: #d4d4d8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.smartdesk-kbd--light {
+  background: #f4f4f5;
+  border-color: #d4d4d8;
+  color: #52525b;
+}
+
+.smartdesk-sidebar-label {
+  padding: 12px 10px 6px;
+  color: #71717a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+/* Dark Obsidian Ant Menu Overrides */
+.smartdesk-sidebar .ant-menu {
+  border: 0 !important;
+  background: transparent !important;
+  color: #a1a1aa !important;
+}
+
+.smartdesk-sidebar .ant-menu-item-group-title {
+  padding: 14px 10px 6px !important;
+  color: #71717a !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px !important;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.smartdesk-sidebar .ant-menu-item {
+  position: relative;
+  margin: 2px 0 !important;
+  padding-inline: 11px !important;
+  height: 37px !important;
+  line-height: 37px !important;
+  border-radius: 7px !important;
+  width: 100%;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #a1a1aa !important;
+  transition: background-color 0.12s ease, color 0.12s ease !important;
+}
+
+.smartdesk-sidebar .ant-menu-item a {
+  color: inherit !important;
+}
+
+.smartdesk-sidebar .ant-menu-item:hover {
+  background: #18181d !important;
+  color: #f4f4f5 !important;
+}
+
+.smartdesk-sidebar .ant-menu-item-selected {
+  background: #1d1d24 !important;
+  color: #ffffff !important;
+  font-weight: 500;
+}
+
+.smartdesk-sidebar .ant-menu-item-selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: #3b82f6;
+}
+
+.smartdesk-sidebar-spacer {
+  flex: 1;
+}
+
+.smartdesk-sidebar-bottom {
+  position: sticky;
+  bottom: 0;
+  margin-top: 12px;
+  border-top: 1px solid #1f1f24;
+  padding: 12px 8px 2px;
+  background: #09090b;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #a1a1aa;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.smartdesk-online-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   INSET WORKSPACE VIEWPORT (Separated cleanly from dark sidebar!)
+   ========================================================================== */
+.smartdesk-main {
+  min-width: 0;
+  height: calc(100vh - 20px);
+  margin: 10px 10px 10px 0;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background-color: #fafafa !important;
+  background-image: radial-gradient(#e4e4e7 1px, transparent 1px);
+  background-size: 22px 22px;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 16px 40px rgba(0, 0, 0, 0.35);
+}
+
+/* ==========================================================================
+   SUBSTANTIAL 74px 3-ZONE BRUSHED ZINC TOP NAVBAR
+   (Neither stark white nor fused black — cool machined zinc #eef0f4!)
+   ========================================================================== */
+.smartdesk-header {
+  flex-shrink: 0;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 400px) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  height: 74px !important;
+  padding: 0 28px !important;
+  line-height: normal !important;
+  background: linear-gradient(180deg, #f4f5f8 0%, #eceef2 100%) !important;
+  border-bottom: 1px solid #dcdfe6;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  color: #18181b;
+}
+
+.smartdesk-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.smartdesk-header-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.smartdesk-header-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #71717a;
+}
+
+.smartdesk-header-page-title {
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #09090b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Center Zone: Prominent 42px Command Search Bar */
+.smartdesk-header-center {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.smartdesk-header-cmd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #d4d7df;
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
+  color: #71717a;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+}
+
+.smartdesk-header-cmd:hover {
+  border-color: #a1a1aa;
+  color: #18181b;
+  box-shadow: 0 2px 6px rgba(9, 9, 11, 0.06);
+}
+
+.smartdesk-header-cmd-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Right Zone: Notification + Rich User Capsule */
+.smartdesk-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.smartdesk-notif-btn.ant-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  background: #ffffff !important;
+  border: 1px solid #d4d7df !important;
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
+  color: #3f3f46 !important;
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.smartdesk-notif-btn.ant-btn:hover {
+  background: #fafafa !important;
+  border-color: #a1a1aa !important;
+  color: #09090b !important;
+}
+
+.smartdesk-account.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 12px 0 7px;
+  border-radius: 8px;
+  background: #ffffff !important;
+  border: 1px solid #d4d7df !important;
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
+  color: #09090b !important;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.smartdesk-account.ant-btn:hover {
+  background: #fafafa !important;
+  border-color: #a1a1aa !important;
+}
+
+.smartdesk-account .ant-avatar {
+  width: 28px;
+  height: 28px;
+  line-height: 28px;
+  border-radius: 6px;
+  background: #09090b;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.smartdesk-account-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.smartdesk-account-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #09090b;
+}
+
+.smartdesk-account-role {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: #71717a;
+}
+
+/* Scrollable Inner Workspace Body */
+.smartdesk-scroll-area {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.smartdesk-content {
+  max-width: 1360px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 28px 32px 52px;
+}
+
+.smartdesk-menu-toggle.ant-btn {
+  display: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: #ffffff !important;
+  border: 1px solid #d4d7df !important;
+  color: #18181b !important;
+}
+
+.smartdesk-drawer .ant-drawer-body {
+  padding: 0;
+  background: #09090b;
+}
+
+.smartdesk-drawer .ant-drawer-header {
+  background: #09090b;
+  border-bottom: 1px solid #1f1f23;
+  color: #fafafa;
+}
+
+.smartdesk-drawer .ant-drawer-title,
+.smartdesk-drawer .ant-drawer-close {
+  color: #fafafa !important;
+}
+
+.smartdesk-drawer .smartdesk-sidebar {
+  min-height: calc(100vh - 56px);
+}
+
+/* Command Palette Modal (Ctrl+K) */
+.smartdesk-cmd-modal .ant-modal-content {
+  padding: 0 !important;
+  border-radius: 10px !important;
+  border: 1px solid #e4e4e7;
+  box-shadow: 0 20px 45px rgba(9, 9, 11, 0.18) !important;
+  overflow: hidden;
+}
+
+.smartdesk-cmd-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #f4f4f5;
+}
+
+.smartdesk-cmd-input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  font-size: 14px;
+  color: #18181b;
+  background: transparent;
+}
+
+.smartdesk-cmd-input::placeholder {
+  color: #a1a1aa;
+}
+
+.smartdesk-cmd-list {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.smartdesk-cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #27272a;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.1s ease;
+}
+
+.smartdesk-cmd-item:hover,
+.smartdesk-cmd-item--active {
+  background: #f4f4f5;
+  color: #09090b;
+}
+
+.smartdesk-cmd-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.smartdesk-cmd-item-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #a1a1aa;
+}
+
+.smartdesk-cmd-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  background: #fafafa;
+  border-top: 1px solid #f4f4f5;
+  font-size: 11.5px;
+  color: #71717a;
+}
+
+@media (max-width: 1024px) {
+  .smartdesk-header {
+    grid-template-columns: 1fr auto;
+  }
+  .smartdesk-header-center {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .smartdesk-shell {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+  .smartdesk-sider {
+    display: none;
+  }
+  .smartdesk-main {
+    height: auto;
+    min-height: 100vh;
+    margin: 0;
+    border-radius: 0;
+  }
+  .smartdesk-scroll-area {
+    overflow: visible;
+  }
+  .smartdesk-menu-toggle.ant-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .smartdesk-header {
+    height: 66px !important;
+    padding: 0 16px !important;
+  }
+  .smartdesk-content {
+    padding: 20px 16px;
+  }
+}
+
+@media (max-width: 600px) {
+  .smartdesk-account-meta {
+    display: none;
+  }
+  .smartdesk-account.ant-btn {
+    padding: 0 7px;
+  }
+}

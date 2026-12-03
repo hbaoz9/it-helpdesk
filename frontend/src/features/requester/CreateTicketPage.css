@@ -1,0 +1,488 @@
+/* ==========================================================================
+   CreateTicketPage — Direction 1: Layered Inset Bezel + Live 3x3 SLA Matrix
+   Strictly scoped to .ct-page so other pages remain unaffected.
+   ========================================================================== */
+
+.ct-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 1180px;
+  margin: 0 auto;
+  color: #18181b;
+}
+
+/* Page Header */
+.ct-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.ct-header-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ct-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #71717a;
+}
+
+.ct-title {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: #09090b;
+}
+
+.ct-subtitle {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #52525b;
+}
+
+/* Top-right Secondary Outline Button ("Yêu cầu của tôi") */
+.ct-page .ct-btn-secondary.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 35px;
+  padding: 6px 12px;
+  background: #ffffff;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  color: #27272a;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 1px 2px 0 rgba(9, 9, 11, 0.04);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ct-page .ct-btn-secondary.ant-btn:hover,
+.ct-page .ct-btn-secondary.ant-btn:focus-visible {
+  background: #f4f4f5 !important;
+  border-color: #a1a1aa !important;
+  color: #09090b !important;
+}
+
+/* Stripe / Linear Machined Inset Bezel Tray */
+.ct-bezel {
+  background: rgba(244, 244, 245, 0.85);
+  border: 1px solid #e4e4e7;
+  border-radius: 10px;
+  padding: 4px;
+}
+
+/* Main Left Form Surface */
+.ct-form-card {
+  background: #ffffff;
+  border: 1px solid rgba(228, 228, 231, 0.95);
+  border-radius: 7px;
+  padding: 24px;
+  box-shadow: 0 1px 3px 0 rgba(9, 9, 11, 0.05);
+}
+
+.ct-form-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid #f4f4f5;
+}
+
+.ct-form-card-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #18181b;
+  letter-spacing: -0.01em;
+}
+
+.ct-form-card-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #71717a;
+  background: #fafafa;
+  border: 1px solid #e4e4e7;
+  border-radius: 4px;
+  padding: 2px 7px;
+}
+
+/* Alerts inside Form */
+.ct-page .ct-alert.ant-alert {
+  border-radius: 6px;
+  margin-bottom: 18px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
+/* Form Item Spacing & Technical Uppercase Labels */
+.ct-form-card .ant-form-item {
+  margin-bottom: 18px;
+}
+
+.ct-form-card .ant-form-item-label {
+  padding-bottom: 6px !important;
+}
+
+.ct-form-card .ant-form-item-label > label {
+  height: auto;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  color: #52525b;
+}
+
+.ct-label-optional {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 12px;
+  font-weight: 400;
+  color: #a1a1aa;
+  margin-left: 5px;
+}
+
+.ct-form-card textarea.ant-input {
+  min-height: 128px;
+  padding: 10px 12px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.ct-form-card .ant-form-item-explain-error {
+  font-size: 12px;
+  color: #dc2626;
+  margin-top: 4px;
+}
+
+/* Form Footer Action Bar */
+.ct-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  border-top: 1px solid #f4f4f5;
+  padding-top: 20px;
+  margin-top: 24px;
+}
+
+.ct-form-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ct-form-footer-hint {
+  font-size: 12px;
+  color: #71717a;
+}
+
+/* Primary Submit Button ("Gửi yêu cầu") */
+.ct-page .ct-btn-primary.ant-btn {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 6px;
+  background: #09090b;
+  border: 1px solid #09090b;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.12);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.ct-page .ct-btn-primary.ant-btn:not(:disabled):hover,
+.ct-page .ct-btn-primary.ant-btn:not(:disabled):focus-visible {
+  background: #27272a !important;
+  border-color: #27272a !important;
+  color: #ffffff !important;
+}
+
+.ct-page .ct-btn-primary.ant-btn:disabled {
+  background: #f4f4f5 !important;
+  border-color: #e4e4e7 !important;
+  color: #a1a1aa !important;
+}
+
+/* Reset Button ("Xóa nội dung") */
+.ct-page .ct-btn-reset.ant-btn {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  color: #52525b;
+  font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ct-page .ct-btn-reset.ant-btn:hover,
+.ct-page .ct-btn-reset.ant-btn:focus-visible {
+  background: #f4f4f5 !important;
+  border-color: #d4d4d8 !important;
+  color: #18181b !important;
+}
+
+/* Right Column Stack */
+.ct-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Side Card 1: "Thông tin tiếp nhận & Ma trận SLA" */
+.ct-side-card {
+  background: #ffffff;
+  border: 1px solid rgba(228, 228, 231, 0.95);
+  border-radius: 7px;
+  padding: 20px;
+  box-shadow: 0 1px 3px 0 rgba(9, 9, 11, 0.05);
+}
+
+.ct-side-title {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #18181b;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Key-Value Metadata List */
+.ct-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.ct-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f4f4f5;
+}
+
+.ct-meta-key {
+  font-size: 12px;
+  color: #71717a;
+}
+
+.ct-meta-val {
+  font-size: 13px;
+  font-weight: 500;
+  color: #18181b;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: right;
+}
+
+.ct-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+  flex-shrink: 0;
+}
+
+/* Interactive 3x3 Impact x Urgency SLA Matrix */
+.ct-matrix-box {
+  background: #fafafa;
+  border: 1px solid #e4e4e7;
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.ct-matrix-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.ct-matrix-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #52525b;
+}
+
+.ct-matrix-result {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #18181b;
+  color: #ffffff;
+}
+
+.ct-matrix-result--idle {
+  background: #e4e4e7;
+  color: #52525b;
+}
+
+.ct-matrix-grid {
+  display: grid;
+  grid-template-columns: 54px repeat(3, 1fr);
+  gap: 4px;
+  align-items: center;
+}
+
+.ct-matrix-axis {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #71717a;
+  text-align: center;
+}
+
+.ct-matrix-axis--row {
+  text-align: left;
+}
+
+.ct-matrix-cell {
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: #71717a;
+  transition: all 0.15s ease;
+}
+
+.ct-matrix-cell--active {
+  background: #09090b;
+  border-color: #09090b;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(9, 9, 11, 0.22);
+  transform: scale(1.03);
+}
+
+.ct-matrix-cell--p1.ct-matrix-cell--active {
+  background: #dc2626;
+  border-color: #dc2626;
+}
+
+.ct-matrix-cell--p2.ct-matrix-cell--active {
+  background: #2563eb;
+  border-color: #2563eb;
+}
+
+.ct-matrix-sla-hint {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #e4e4e7;
+  font-size: 11.5px;
+  color: #52525b;
+  display: flex;
+  justify-content: space-between;
+}
+
+/* Technical Callout */
+.ct-callout {
+  background: #fafafa;
+  border: 1px solid rgba(228, 228, 231, 0.85);
+  border-left: 2px solid #2563eb;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #52525b;
+}
+
+/* Side Card 2: Dark Obsidian Contrast Card ("Cần hỗ trợ trước khi gửi?") */
+.ct-ai-card {
+  background: #09090b;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 16px 16px;
+  border: 1px solid #1f1f23;
+  border-radius: 8px;
+  padding: 20px;
+  color: #fafafa;
+}
+
+.ct-ai-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.ct-ai-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fafafa;
+  letter-spacing: -0.01em;
+}
+
+.ct-ai-desc {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #a1a1aa;
+}
+
+/* Tool-style AI Assistant Button on Dark Card */
+.ct-page .ct-btn-ai.ant-btn {
+  width: 100%;
+  height: 38px;
+  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #ffffff;
+  border: 1px solid #ffffff;
+  border-radius: 6px;
+  color: #09090b;
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.ct-page .ct-btn-ai.ant-btn:hover,
+.ct-page .ct-btn-ai.ant-btn:focus-visible {
+  background: #e4e4e7 !important;
+  border-color: #e4e4e7 !important;
+  color: #09090b !important;
+}
+
+@media (max-width: 640px) {
+  .ct-form-card {
+    padding: 18px;
+  }
+}

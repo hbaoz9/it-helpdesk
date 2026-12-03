@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   BarChartOutlined,
@@ -12,6 +12,7 @@ import {
   MenuOutlined,
   PlusOutlined,
   RobotOutlined,
+  SearchOutlined,
   SettingOutlined,
   SwapOutlined,
   TeamOutlined,
@@ -26,6 +27,7 @@ import {
   Empty,
   Layout,
   Menu,
+  Modal,
   Popover,
   Space,
   Tag,
@@ -43,6 +45,7 @@ import type { NotificationRecord } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { menu, workspaces } from '../../app/workspaces';
 import type { Workspace } from '../../app/workspaces';
+import SmartDeskLogo from '../components/SmartDeskLogo';
 import '../../features/requester/RequesterPage.css';
 import '../../styles/InternalWorkspace.css';
 import './AppShell.css';
@@ -87,6 +90,8 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -138,6 +143,19 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
       undefined,
     );
 
+  // Global Ctrl+K / Cmd+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdQuery('');
+        setCmdOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   useEffect(() => {
     if (!user) return;
     let active = true;
@@ -154,6 +172,32 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
       active = false;
     };
   }, [user, pathname, notifTick]);
+
+  const filteredCommands = useMemo(() => {
+    const q = cmdQuery.trim().toLowerCase();
+    const navItems = currentMenu.map((item) => ({
+      key: item.path,
+      label: item.label,
+      path: item.path,
+      icon: icons[item.path],
+      group: workspaces[workspace].label,
+    }));
+    const switchItems = available
+      .filter((key) => key !== workspace)
+      .map((key) => ({
+        key: `ws:${key}`,
+        label: `Chuyển sang ${workspaces[key].label}`,
+        path: workspaces[key].path,
+        icon: <SwapOutlined />,
+        group: 'Chuyển Workspace',
+      }));
+    const all = [...navItems, ...switchItems];
+    if (!q) return all;
+    return all.filter(
+      (c) =>
+        c.label.toLowerCase().includes(q) || c.path.toLowerCase().includes(q),
+    );
+  }, [cmdQuery, currentMenu, available, workspace]);
 
   const signOut = async () => {
     try {
@@ -202,7 +246,7 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
           justifyContent: 'space-between',
           alignItems: 'center',
           paddingBottom: 8,
-          borderBottom: '1px solid #f1f5f9',
+          borderBottom: '1px solid #f4f4f5',
           marginBottom: 8,
         }}
       >
@@ -234,8 +278,8 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
               style={{
                 padding: '8px 10px',
                 borderRadius: 6,
-                background: item.readAt ? '#ffffff' : '#eff6ff',
-                border: '1px solid #e2e8f0',
+                background: item.readAt ? '#ffffff' : '#fafafa',
+                border: item.readAt ? '1px solid #e4e4e7' : '1px solid #2563eb',
                 cursor: 'pointer',
               }}
             >
@@ -251,10 +295,10 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
                 </Typography.Text>
                 {!item.readAt && <Tag color="blue">Mới</Tag>}
               </div>
-              <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
+              <div style={{ fontSize: 12, color: '#52525b', marginTop: 2 }}>
                 {item.message}
               </div>
-              <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>
+              <div style={{ fontSize: 11, color: '#a1a1aa', marginTop: 4 }}>
                 {new Date(item.createdAt).toLocaleString('vi-VN')}
               </div>
             </div>
@@ -271,16 +315,34 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
         to={workspaces[workspace].path}
         onClick={() => setMobileOpen(false)}
       >
-        <span className="smartdesk-logo">S</span>
+        <SmartDeskLogo size={34} variant="sidebar" />
         <span>
           <strong>SmartDesk</strong>
-          <small>INTELLIGENT IT SUPPORT</small>
+          <small>IT SERVICE OPS</small>
         </span>
       </Link>
+
+      <button
+        type="button"
+        className="smartdesk-cmd-trigger"
+        onClick={() => {
+          setMobileOpen(false);
+          setCmdQuery('');
+          setCmdOpen(true);
+        }}
+      >
+        <span className="smartdesk-cmd-trigger-left">
+          <SearchOutlined />
+          <span>Lệnh nhanh...</span>
+        </span>
+        <kbd className="smartdesk-kbd">Ctrl K</kbd>
+      </button>
+
       <div className="smartdesk-sidebar-label">
         {workspaces[workspace].label.toUpperCase()}
       </div>
       <Menu
+        theme="dark"
         mode="inline"
         selectedKeys={[selected?.path ?? workspaces[workspace].path]}
         items={menuItems}
@@ -289,6 +351,7 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
         <>
           <div className="smartdesk-sidebar-label">WORKSPACE KHÁC</div>
           <Menu
+            theme="dark"
             mode="inline"
             selectedKeys={[]}
             items={available
@@ -309,14 +372,17 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
         </>
       )}
       <div className="smartdesk-sidebar-spacer" />
-      <div className="smartdesk-sidebar-bottom">{user?.email}</div>
+      <div className="smartdesk-sidebar-bottom">
+        <span className="smartdesk-online-dot" aria-hidden="true" />
+        <span>{user?.email}</span>
+      </div>
     </div>
   );
 
   return (
     <Layout className="smartdesk-shell">
       {contextHolder}
-      <Sider width={236} className="smartdesk-sider">
+      <Sider width={258} className="smartdesk-sider">
         {sidebar}
       </Sider>
       <Drawer
@@ -339,11 +405,33 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
               aria-label="Mở menu"
               onClick={() => setMobileOpen(true)}
             />
-            <span className="smartdesk-breadcrumb">
-              SmartDesk / {workspaces[workspace].label} /{' '}
-              <strong>{selected?.label ?? 'Chi tiết Ticket'}</strong>
-            </span>
+            <div className="smartdesk-header-title-block">
+              <span className="smartdesk-header-kicker">
+                SMARTDESK / {workspaces[workspace].label.toUpperCase()}
+              </span>
+              <span className="smartdesk-header-page-title">
+                {selected?.label ?? 'Chi tiết Ticket'}
+              </span>
+            </div>
           </div>
+
+          <div className="smartdesk-header-center">
+            <button
+              type="button"
+              className="smartdesk-header-cmd"
+              onClick={() => {
+                setCmdQuery('');
+                setCmdOpen(true);
+              }}
+            >
+              <span className="smartdesk-header-cmd-left">
+                <SearchOutlined />
+                <span>Tìm kiếm trang, chức năng hoặc gõ lệnh...</span>
+              </span>
+              <kbd className="smartdesk-kbd smartdesk-kbd--light">Ctrl K</kbd>
+            </button>
+          </div>
+
           <div className="smartdesk-header-actions">
             <Popover
               content={notificationContent}
@@ -358,6 +446,7 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
               <Badge count={unreadCount} size="small" offset={[-4, 4]}>
                 <Button
                   type="text"
+                  className="smartdesk-notif-btn"
                   icon={<BellOutlined />}
                   aria-label="Thông báo hệ thống"
                 />
@@ -381,15 +470,82 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
                 <Avatar size="small">
                   {user?.fullName.slice(0, 1).toUpperCase()}
                 </Avatar>
-                <span>{user?.fullName}</span>
+                <span className="smartdesk-account-meta">
+                  <span className="smartdesk-account-name">
+                    {user?.fullName}
+                  </span>
+                  <span className="smartdesk-account-role">
+                    {workspaces[workspace].role}
+                  </span>
+                </span>
               </Button>
             </Dropdown>
           </div>
         </Header>
-        <Content className="smartdesk-content">
-          <Outlet />
-        </Content>
+        <div className="smartdesk-scroll-area">
+          <Content className="smartdesk-content">
+            <Outlet />
+          </Content>
+        </div>
       </Layout>
+
+      {/* Command Palette Modal (Ctrl+K) */}
+      <Modal
+        open={cmdOpen}
+        onCancel={() => setCmdOpen(false)}
+        footer={null}
+        closable={false}
+        width={520}
+        className="smartdesk-cmd-modal"
+        destroyOnHidden
+      >
+        <div className="smartdesk-cmd-input-wrap">
+          <SearchOutlined style={{ color: '#71717a', fontSize: 15 }} />
+          <input
+            autoFocus
+            className="smartdesk-cmd-input"
+            value={cmdQuery}
+            onChange={(e) => setCmdQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && filteredCommands[0]) {
+                navigate(filteredCommands[0].path);
+                setCmdOpen(false);
+              }
+            }}
+            placeholder="Tìm trang hoặc thao tác nhanh trong SmartDesk..."
+          />
+          <kbd className="smartdesk-kbd smartdesk-kbd--light">ESC</kbd>
+        </div>
+        <div className="smartdesk-cmd-list">
+          {filteredCommands.length === 0 ? (
+            <div style={{ padding: 24, textAlign: 'center', color: '#71717a', fontSize: 13 }}>
+              Không tìm thấy lệnh phù hợp.
+            </div>
+          ) : (
+            filteredCommands.map((cmd, idx) => (
+              <button
+                key={cmd.key}
+                type="button"
+                className={`smartdesk-cmd-item${idx === 0 && cmdQuery ? ' smartdesk-cmd-item--active' : ''}`}
+                onClick={() => {
+                  navigate(cmd.path);
+                  setCmdOpen(false);
+                }}
+              >
+                <span className="smartdesk-cmd-item-left">
+                  {cmd.icon}
+                  <span>{cmd.label}</span>
+                </span>
+                <span className="smartdesk-cmd-item-path">{cmd.path}</span>
+              </button>
+            ))
+          )}
+        </div>
+        <div className="smartdesk-cmd-footer">
+          <span>Nhấn Enter để mở kết quả đầu tiên</span>
+          <span>SmartDesk Command Bar</span>
+        </div>
+      </Modal>
     </Layout>
   );
 }

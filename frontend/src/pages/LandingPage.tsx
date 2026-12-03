@@ -1,8 +1,16 @@
-import { ArrowRightOutlined, ClockCircleOutlined, CustomerServiceOutlined, RobotOutlined, SafetyCertificateOutlined, SendOutlined, SolutionOutlined } from '@ant-design/icons';
-import { Button } from 'antd';
+import {
+  ArrowRightOutlined,
+  ClockCircleOutlined,
+  CodeOutlined,
+  CustomerServiceOutlined,
+  DesktopOutlined,
+  SafetyCertificateOutlined,
+  SendOutlined,
+} from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { homePath } from '../app/workspaces';
 import { useAuth } from '../shared/auth/useAuth';
+import SmartDeskLogo from '../shared/components/SmartDeskLogo';
 import './LandingPage.css';
 
 export default function LandingPage() {
@@ -10,44 +18,223 @@ export default function LandingPage() {
   const destination = user ? homePath(user.roles) : '/login';
   const action = user ? 'Vào workspace' : 'Đăng nhập';
 
-  return <div className="landing">
-    <header className="landing-header">
-      <Link className="landing-brand" to="/"><span className="landing-mark">S</span><span><strong>SmartDesk</strong><small>INTELLIGENT IT SUPPORT</small></span></Link>
-      <nav aria-label="Điều hướng chính"><a href="#nang-luc">Năng lực</a><a href="#quy-trinh">Quy trình</a></nav>
-      <Link className="landing-header-action" to={destination}>{action} <ArrowRightOutlined /></Link>
-    </header>
-    <main>
-      <section className="landing-hero">
-        <div className="landing-hero-copy">
-          <span className="landing-kicker">NỀN TẢNG HỖ TRỢ IT NỘI BỘ</span>
-          <h1>Hỗ trợ IT rõ ràng hơn, từ yêu cầu đầu tiên đến khi giải quyết.</h1>
-          <p>SmartDesk kết nối nhân viên với đội ngũ IT trong một không gian làm việc thống nhất. Gửi yêu cầu, theo dõi tiến độ và phối hợp xử lý dễ dàng.</p>
-          <div className="landing-hero-actions"><Link to={destination}><Button type="primary" size="large">{action} <ArrowRightOutlined /></Button></Link><a href="#nang-luc">Khám phá SmartDesk</a></div>
-        </div>
-        <div className="landing-hero-visual" aria-hidden="true">
-          <div className="landing-visual-top"><span className="landing-visual-dot" /> SmartDesk Workspace <span>● ● ●</span></div>
-          <div className="landing-visual-body">
-            <div className="landing-visual-title">Một nơi cho mọi yêu cầu hỗ trợ</div>
-            <div className="landing-visual-row"><span className="landing-visual-icon"><SendOutlined /></span><span><strong>Gửi yêu cầu</strong><small>Mô tả vấn đề của bạn</small></span><span className="landing-visual-pill">Bước 1</span></div>
-            <div className="landing-visual-row"><span className="landing-visual-icon"><SolutionOutlined /></span><span><strong>Đội IT tiếp nhận</strong><small>Phân loại và xử lý</small></span><span className="landing-visual-pill">Bước 2</span></div>
-            <div className="landing-visual-row"><span className="landing-visual-icon"><SafetyCertificateOutlined /></span><span><strong>Theo dõi kết quả</strong><small>Minh bạch từng trạng thái</small></span><span className="landing-visual-pill">Bước 3</span></div>
+  return (
+    <div className="landing">
+      <div className="landing-header-wrap">
+        <header className="landing-header">
+          <Link className="landing-brand" to="/">
+            <SmartDeskLogo size={36} variant="sidebar" />
+            <span>
+              <strong>SmartDesk</strong>
+              <small>IT SERVICE OPS</small>
+            </span>
+          </Link>
+          <nav aria-label="Điều hướng chính">
+            <a href="#nang-luc">Năng lực</a>
+            <a href="#quy-trinh">Quy trình</a>
+          </nav>
+          <Link className="landing-header-action" to={destination}>
+            {action} <ArrowRightOutlined />
+          </Link>
+        </header>
+      </div>
+
+      <main>
+        <section className="landing-hero">
+          <div className="landing-hero-copy">
+            <span className="landing-kicker">
+              <span className="landing-kicker-dot" aria-hidden="true" />
+              NỀN TẢNG VẬN HÀNH IT NỘI BỘ
+            </span>
+            <h1>
+              Hỗ trợ IT rõ ràng hơn, từ yêu cầu đầu tiên đến khi giải quyết.
+            </h1>
+            <p>
+              SmartDesk kết nối nhân viên với đội ngũ IT trong một không gian
+              vận hành thống nhất: chẩn đoán sự cố AI, kiểm soát SLA, quản lý
+              tài sản và hỗ trợ từ xa trực tiếp.
+            </p>
+            <div className="landing-hero-actions">
+              <Link className="landing-btn-primary" to={destination}>
+                {action} <ArrowRightOutlined />
+              </Link>
+              <a className="landing-btn-secondary" href="#nang-luc">
+                Khám phá SmartDesk
+              </a>
+            </div>
           </div>
+
+          <div className="landing-console-bezel" aria-hidden="true">
+            <div className="landing-hero-visual">
+              <div className="landing-visual-top">
+                <span className="landing-visual-dot" />
+                smartdesk://ops-console
+                <span>● LIVE</span>
+              </div>
+              <div className="landing-visual-body">
+                <div className="landing-visual-ticket-head">
+                  <span className="landing-visual-code">INC-2026-0142</span>
+                  <span className="landing-visual-sla">
+                    SLA P1 · Phản hồi &lt; 15m
+                  </span>
+                </div>
+                <div className="landing-visual-row">
+                  <span className="landing-visual-icon">
+                    <SendOutlined />
+                  </span>
+                  <span>
+                    <strong>Khai báo &amp; Gắn Tài sản</strong>
+                    <small>Tự động tính mức ưu tiên theo Impact × Urgency</small>
+                  </span>
+                  <span className="landing-visual-pill">01</span>
+                </div>
+                <div className="landing-visual-row">
+                  <span className="landing-visual-icon">
+                    <DesktopOutlined />
+                  </span>
+                  <span>
+                    <strong>Hỗ trợ Từ xa Dual-Consent</strong>
+                    <small>Live Screen 60 FPS WebRTC &amp; RustDesk xác thực</small>
+                  </span>
+                  <span className="landing-visual-pill">02</span>
+                </div>
+                <div className="landing-visual-row">
+                  <span className="landing-visual-icon">
+                    <SafetyCertificateOutlined />
+                  </span>
+                  <span>
+                    <strong>Audit &amp; Nghiệm thu SLA</strong>
+                    <small>Lưu vết toàn bộ thao tác xử lý minh bạch</small>
+                  </span>
+                  <span className="landing-visual-pill">03</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-section" id="nang-luc">
+          <div className="landing-section-heading">
+            <span className="landing-section-label">NĂNG LỰC CỐT LÕI</span>
+            <h2>Thiết kế cho tốc độ xử lý của đội ngũ kỹ thuật</h2>
+            <p>
+              Nhân viên và đội IT có đầy đủ ngữ cảnh hệ thống để phối hợp chính
+              xác ngay trên một mặt phẳng điều hành.
+            </p>
+          </div>
+          <div className="landing-bento">
+            <div className="landing-bento-bezel">
+              <article className="landing-bento-card landing-bento-card--dark">
+                <span className="landing-card-icon">
+                  <CodeOutlined />
+                </span>
+                <h3>Chẩn đoán AI &amp; Dựng nháp Ticket</h3>
+                <p>
+                  Gợi ý từng bước kiểm tra nhanh tại chỗ và chuyển toàn bộ ngữ
+                  cảnh sang biểu mẫu tạo Ticket chỉ với 1 cú nhấp.
+                </p>
+                <div className="landing-mini-terminal">
+                  <div className="landing-mini-terminal-box">
+                    &gt; Kiểm tra kết nối cổng TCP 9100 máy in...
+                    <br />
+                    &gt; Đã tạo nháp sự cố · Gợi ý danh mục: Mạng &amp; Kết nối
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <div className="landing-bento-bezel">
+              <article className="landing-bento-card">
+                <span className="landing-card-icon">
+                  <CustomerServiceOutlined />
+                </span>
+                <h3>Quản lý Ticket &amp; Tài sản</h3>
+                <p>
+                  Liên kết trực tiếp yêu cầu hỗ trợ với mã tài sản thiết bị,
+                  lịch sử cấp phát và bảo trì toàn công ty.
+                </p>
+                <div style={{ marginTop: 18 }}>
+                  <span className="landing-status">ASSET-LINKED ITSM</span>
+                </div>
+              </article>
+            </div>
+
+            <div className="landing-bento-bezel">
+              <article className="landing-bento-card">
+                <span className="landing-card-icon">
+                  <ClockCircleOutlined />
+                </span>
+                <h3>SLA &amp; Live Remote 60 FPS</h3>
+                <p>
+                  Ma trận SLA tự động P1–P4 kết hợp chia sẻ màn hình WebRTC 60
+                  FPS và điều phối RustDesk có kiểm soát quyền.
+                </p>
+                <div style={{ marginTop: 18 }}>
+                  <span className="landing-status">DUAL-CONSENT SECURITY</span>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-process" id="quy-trinh">
+          <div className="landing-section-heading">
+            <span className="landing-section-label">QUY TRÌNH VẬN HÀNH</span>
+            <h2>Từ sự cố đến giải pháp</h2>
+          </div>
+          <div className="landing-steps">
+            <div className="landing-bento-bezel">
+              <div className="landing-step-card">
+                <b>STEP 01</b>
+                <h3>Gửi yêu cầu</h3>
+                <p>Mô tả sự cố, gắn mã tài sản và đánh giá mức ảnh hưởng.</p>
+              </div>
+            </div>
+            <div className="landing-bento-bezel">
+              <div className="landing-step-card">
+                <b>STEP 02</b>
+                <h3>Điều phối &amp; SLA</h3>
+                <p>Hệ thống áp chính sách SLA và phân công kỹ thuật viên.</p>
+              </div>
+            </div>
+            <div className="landing-bento-bezel">
+              <div className="landing-step-card">
+                <b>STEP 03</b>
+                <h3>Xử lý &amp; Nghiệm thu</h3>
+                <p>Hỗ trợ từ xa trực tiếp, ghi nhận kết quả và đóng yêu cầu.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div className="landing-cta-wrap">
+          <section className="landing-cta">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+              <SmartDeskLogo size={40} variant="sidebar" />
+              <div>
+                <h2>Sẵn sàng bắt đầu với SmartDesk?</h2>
+                <p>
+                  Sử dụng tài khoản được doanh nghiệp cấp để truy cập không gian
+                  làm việc của bạn.
+                </p>
+              </div>
+            </div>
+            <Link className="landing-btn-light" to={destination}>
+              {action} <ArrowRightOutlined />
+            </Link>
+          </section>
         </div>
-      </section>
-      <section className="landing-section" id="nang-luc">
-        <div className="landing-section-heading"><span className="landing-kicker">SMARTDESK CÓ GÌ?</span><h2>Mọi bước hỗ trợ, cùng một trải nghiệm</h2><p>Nhân viên và đội IT có thông tin cần thiết để phối hợp, không phải tìm kiếm qua nhiều kênh.</p></div>
-        <div className="landing-capabilities">
-          <article><span className="landing-card-icon"><RobotOutlined /></span><h3>Hỗ trợ AI ban đầu</h3><p>Định hướng cách mô tả sự cố và gợi ý bước kiểm tra trước khi cần đến đội IT.</p><span className="landing-status">Đang phát triển</span></article>
-          <article><span className="landing-card-icon"><CustomerServiceOutlined /></span><h3>Quản lý Ticket</h3><p>Tạo yêu cầu và theo dõi trạng thái xử lý trong một hệ thống tập trung.</p></article>
-          <article><span className="landing-card-icon"><ClockCircleOutlined /></span><h3>Giám sát SLA</h3><p>Giúp đội điều phối theo dõi mức ưu tiên và thời hạn phục vụ của từng yêu cầu.</p><span className="landing-status">Đang phát triển</span></article>
-        </div>
-      </section>
-      <section className="landing-process" id="quy-trinh">
-        <div className="landing-section-heading"><span className="landing-kicker">QUY TRÌNH HỖ TRỢ</span><h2>Từ sự cố đến giải pháp</h2></div>
-        <div className="landing-steps"><div><b>01</b><h3>Gửi yêu cầu</h3><p>Mô tả sự cố và mức ảnh hưởng.</p></div><div><b>02</b><h3>Tiếp nhận</h3><p>Đội IT xem và phân công yêu cầu.</p></div><div><b>03</b><h3>Giải quyết</h3><p>Theo dõi tiến độ và kết quả xử lý.</p></div></div>
-      </section>
-      <section className="landing-cta"><div><h2>Sẵn sàng bắt đầu với SmartDesk?</h2><p>Sử dụng tài khoản được doanh nghiệp cấp để vào workspace của bạn.</p></div><Link to={destination}><Button size="large">{action} <ArrowRightOutlined /></Button></Link></section>
-    </main>
-    <footer className="landing-footer"><div className="landing-brand"><span className="landing-mark">S</span><strong>SmartDesk</strong></div><span>Hỗ trợ IT tập trung, minh bạch và dễ sử dụng.</span></footer>
-  </div>;
+      </main>
+
+      <div className="landing-footer-wrap">
+        <footer className="landing-footer">
+          <div className="landing-brand">
+            <SmartDeskLogo size={26} variant="light" />
+            <strong>SmartDesk</strong>
+          </div>
+          <span>Hệ thống quản lý dịch vụ hỗ trợ CNTT nội bộ.</span>
+        </footer>
+      </div>
+    </div>
+  );
 }
