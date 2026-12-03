@@ -304,26 +304,15 @@ describe('TicketsModule', () => {
     });
     const findMany = vi.fn().mockResolvedValue([
       makeTicket(
-        'at-risk-newer',
-        new Date(now.getTime() - 8 * 60_000),
-        new Date(now.getTime() + 2 * 60_000),
-        true,
-      ),
-      makeTicket(
-        'breached',
-        new Date(now.getTime() - 11 * 60_000),
-        new Date(now.getTime() - 60_000),
-        true,
-      ),
-      makeTicket(
         'at-risk-older',
         new Date(now.getTime() - 9 * 60_000),
         new Date(now.getTime() + 60_000),
         true,
       ),
-      makeTicket('unknown', now, new Date(now), null),
     ]);
     prismaMock.ticket = { findMany } as unknown as PrismaService['ticket'];
+    const queryRaw = vi.fn().mockResolvedValue([{ id: 'at-risk-older' }]);
+    prismaMock.$queryRaw = queryRaw as PrismaService['$queryRaw'];
     const technician = {
       id: 'tech-id', email: 'tech@example.com', fullName: 'Tech',
       roles: ['TECHNICIAN' as const],
@@ -340,10 +329,12 @@ describe('TicketsModule', () => {
     );
 
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { assigneeId: technician.id },
+      where: { AND: [{ assigneeId: technician.id }, { id: { in: ['at-risk-older'] } }] },
     }));
     expect(findMany.mock.calls[0]?.[0]).not.toHaveProperty('skip');
     expect(findMany.mock.calls[0]?.[0]).not.toHaveProperty('take');
+    expect(queryRaw.mock.calls[0]?.[0].sql).toContain('LIMIT');
+    expect(queryRaw.mock.calls[0]?.[0].values).toContain(1);
     expect(result.map((ticket) => ticket.id)).toEqual(['at-risk-older']);
   });
 
@@ -395,6 +386,12 @@ describe('TicketsModule', () => {
       ),
     ]);
     prismaMock.ticket = { findMany } as unknown as PrismaService['ticket'];
+    prismaMock.$queryRaw = vi.fn().mockResolvedValue([
+      { id: 'overdue-longer' },
+      { id: 'overdue-shorter' },
+      { id: 'at-risk-sooner' },
+      { id: 'at-risk-later' },
+    ]) as PrismaService['$queryRaw'];
     const technician = {
       id: 'tech-id', email: 'tech@example.com', fullName: 'Tech',
       roles: ['TECHNICIAN' as const],
@@ -459,6 +456,9 @@ describe('TicketsModule', () => {
     ]);
     const count = vi.fn().mockResolvedValue(0);
     prismaMock.ticket = { count, findMany } as unknown as PrismaService['ticket'];
+    prismaMock.$queryRaw = vi.fn().mockResolvedValue([
+      { atRisk: 1n, breached: 1n, unknown: 1n },
+    ]) as PrismaService['$queryRaw'];
     prismaMock.ticketActivity = {
       findMany: vi.fn().mockResolvedValue([]),
     } as unknown as PrismaService['ticketActivity'];
