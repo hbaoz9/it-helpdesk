@@ -31,8 +31,6 @@ if (!app.requestSingleInstanceLock()) {
   let captureAuthorized = false;
   let quitting = false;
 
-  const agentSession = session.fromPartition(APP_PARTITION);
-
   function publish(state: AgentSnapshot): void {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('agent:state', state);
@@ -281,26 +279,6 @@ if (!app.requestSingleInstanceLock()) {
     });
   }
 
-  agentSession.setDisplayMediaRequestHandler(
-    (_request, callback) => {
-      if (!captureAuthorized || !selectedCaptureSource) {
-        callback(null);
-        return;
-      }
-      captureAuthorized = false;
-      callback({ video: selectedCaptureSource });
-    },
-    { useSystemPicker: false },
-  );
-
-  registerIpcHandlers();
-  controller = new AgentController(
-    agentSession,
-    new RemoteInputExecutor(new NutJsInputPort()),
-    publish,
-    requestRendererStop,
-  );
-
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
@@ -310,14 +288,39 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', (event) => {
     if (quitting) return;
+    if (!controller) {
+      quitting = true;
+      return;
+    }
     event.preventDefault();
     quitting = true;
-    void requireController()
+    void controller
       .shutdown()
       .finally(() => app.quit());
   });
 
   void app.whenReady().then(() => {
+    const agentSession = session.fromPartition(APP_PARTITION);
+    agentSession.setDisplayMediaRequestHandler(
+      (_request, callback) => {
+        if (!captureAuthorized || !selectedCaptureSource) {
+          callback(null);
+          return;
+        }
+        captureAuthorized = false;
+        callback({ video: selectedCaptureSource });
+      },
+      { useSystemPicker: false },
+    );
+
+    registerIpcHandlers();
+    controller = new AgentController(
+      agentSession,
+      new RemoteInputExecutor(new NutJsInputPort()),
+      publish,
+      requestRendererStop,
+    );
+
     createWindow();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

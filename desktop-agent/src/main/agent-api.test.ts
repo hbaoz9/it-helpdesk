@@ -22,9 +22,11 @@ describe('AgentApiClient', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
-  it('normalizes the API base and only permits plain HTTP for loopback', () => {
+  it('normalizes the API base and only permits plain HTTP for loopback by default', () => {
+    vi.stubEnv('SMARTDESK_ALLOW_INSECURE_LAN', 'false');
     expect(normalizeApiBaseUrl('http://localhost:3000')).toBe(
       'http://localhost:3000/api/v1',
     );
@@ -32,6 +34,20 @@ describe('AgentApiClient', () => {
       'https://support.example.com/api/v1',
     );
     expect(() => normalizeApiBaseUrl('http://support.example.com')).toThrow(
+      'Chỉ dùng HTTPS',
+    );
+  });
+
+  it('permits HTTP only for private IPv4 addresses with the explicit LAN test flag', () => {
+    vi.stubEnv('SMARTDESK_ALLOW_INSECURE_LAN', 'true');
+
+    expect(normalizeApiBaseUrl('http://192.168.1.25:3000')).toBe(
+      'http://192.168.1.25:3000/api/v1',
+    );
+    expect(normalizeApiBaseUrl('http://10.0.0.12:3000')).toBe(
+      'http://10.0.0.12:3000/api/v1',
+    );
+    expect(() => normalizeApiBaseUrl('http://8.8.8.8:3000')).toThrow(
       'Chỉ dùng HTTPS',
     );
   });

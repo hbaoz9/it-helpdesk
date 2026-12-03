@@ -11,6 +11,27 @@ import type {
 
 const SESSION_COOKIE = 'it_helpdesk_session';
 
+function isPrivateIpv4(hostname: string): boolean {
+  const octets = hostname.split('.').map(Number);
+  if (
+    octets.length !== 4 ||
+    octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)
+  ) {
+    return false;
+  }
+
+  const firstOctet = octets[0];
+  const secondOctet = octets[1];
+  return (
+    firstOctet === 10 ||
+    (firstOctet === 172 &&
+      secondOctet !== undefined &&
+      secondOctet >= 16 &&
+      secondOctet <= 31) ||
+    (firstOctet === 192 && secondOctet === 168)
+  );
+}
+
 export class AgentApiError extends Error {
   constructor(
     message: string,
@@ -42,16 +63,19 @@ export function normalizeApiBaseUrl(input: string): string {
     url.hostname === '127.0.0.1' ||
     url.hostname === '::1' ||
     url.hostname === '[::1]';
+  const isInsecureLanAllowed =
+    process.env.SMARTDESK_ALLOW_INSECURE_LAN === 'true' &&
+    isPrivateIpv4(url.hostname);
   if (
     (url.protocol !== 'https:' &&
-      !(url.protocol === 'http:' && isLoopback)) ||
+      !(url.protocol === 'http:' && (isLoopback || isInsecureLanAllowed))) ||
     url.username ||
     url.password ||
     url.search ||
     url.hash
   ) {
     throw new Error(
-      'Chỉ dùng HTTPS; HTTP chỉ được phép khi kết nối localhost.',
+      'Chỉ dùng HTTPS; HTTP chỉ dùng được với localhost hoặc IP riêng khi bật SMARTDESK_ALLOW_INSECURE_LAN=true.',
     );
   }
 
