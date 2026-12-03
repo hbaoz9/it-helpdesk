@@ -35,6 +35,7 @@ import {
   type PersistedSlaTarget,
   type TicketSlaSnapshot,
 } from './ticket-sla.js';
+import { assignedSlaPage, assignedSlaSummary } from './assigned-sla-query.js';
 
 export interface SupervisorTechnicianSummary {
   id: string;
@@ -175,19 +176,48 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
         { code: { contains: query.search, mode: 'insensitive' } },
         { title: { contains: query.search, mode: 'insensitive' } },
         { description: { contains: query.search, mode: 'insensitive' } },
+        { requester: { fullName: { contains: query.search, mode: 'insensitive' } } },
       ];
     }
 
-    return this.prisma.ticket.findMany({
-      where,
+    const skip = ((query.page ?? 1) - 1) * (query.limit ?? 100);
+    const take = query.limit ?? 100;
+    const filterBySla = query.scope === 'assigned' && query.slaStatus !== undefined;
+    const now = new Date();
+    const pageIds = filterBySla
+      ? await this.prisma.$queryRaw<{ id: string }[]>(assignedSlaPage(user.id, now, query))
+      : null;
+    if (pageIds?.length === 0) return [];
+    const tickets = await this.prisma.ticket.findMany({
+      where: pageIds ? { AND: [where, { id: { in: pageIds.map(({ id }) => id) } }] } : where,
       include: {
         category: true,
         requester: { select: { id: true, fullName: true } },
         assignee: { select: { id: true, fullName: true } },
+        ...(query.scope === 'assigned'
+          ? { ticketSla: { include: { slaPolicy: { select: { priority: true } } } } }
+          : {}),
       },
       orderBy: { createdAt: 'desc' },
-      skip: ((query.page ?? 1) - 1) * (query.limit ?? 100),
-      take: query.limit ?? 100,
+      // SLA status is computed from timestamps, so filter it before paginating.
+      ...(!filterBySla ? { skip, take } : {}),
+    });
+
+    if (query.scope === 'assigned') {
+      const assignedTickets = tickets.map(({ ticketSla, ...ticket }) => ({
+        ...ticket,
+        sla: this.hasSlaSnapshot(ticketSla)
+          ? computeTicketSla(ticket, ticketSla, now)
+          : null,
+      }));
+      if (!pageIds) return assignedTickets;
+      const order = new Map(pageIds.map(({ id }, index) => [id, index]));
+      return assignedTickets.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+    }
+
+    return tickets.map(({ ticketSla, ...ticket }) => {
+      void ticketSla;
+      return ticket;
     });
   }
 
@@ -230,8 +260,9 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
 
   async getTechnicianSummary(user: AuthenticatedUser) {
     this.requireTechnician(user);
-    const resolvedCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const [total, inProgress, waitingRequester, resolved, highPriority, requesterReplyActivities] = await Promise.all([
+    const now = new Date();
+    const resolvedCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const [total, inProgress, waitingRequester, resolved, highPriority, requesterReplyActivities, slaCounts] = await Promise.all([
       this.prisma.ticket.count({ where: { assigneeId: user.id } }),
       this.prisma.ticket.count({ where: { assigneeId: user.id, status: 'IN_PROGRESS' } }),
       this.prisma.ticket.count({ where: { assigneeId: user.id, status: 'WAITING_REQUESTER' } }),
@@ -255,9 +286,21 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 100,
       }),
+      this.prisma.$queryRaw<{ atRisk: bigint; breached: bigint; unknown: bigint }[]>(
+        assignedSlaSummary(user.id, now),
+      ),
     ]);
     const requesterReplies = new Set(requesterReplyActivities.map((activity) => activity.ticketId)).size;
-    return { total, inProgress, waitingRequester, resolved, highPriority, requesterReplies };
+    const slaSummary = {
+      slaAtRisk: Number(slaCounts[0]?.atRisk ?? 0),
+      slaBreached: Number(slaCounts[0]?.breached ?? 0),
+      slaUnknown: Number(slaCounts[0]?.unknown ?? 0),
+    };
+
+    return {
+      total, inProgress, waitingRequester, resolved, highPriority, requesterReplies,
+      ...slaSummary,
+    };
   }
 
   async getTechnicianActivity(user: AuthenticatedUser, id: string) {
@@ -283,8 +326,8 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     this.requireTechnician(user);
     await this.prisma.$transaction(async (tx) => {
       const ticket = await this.assertAssignedTicket(tx.ticket, user, id);
-      if (ticket.status !== 'ASSIGNED' && ticket.status !== 'WAITING_REQUESTER') {
-        throw new ConflictException('Only assigned or requester-waiting tickets can be started');
+      if (ticket.status !== 'ASSIGNED') {
+        throw new ConflictException('Only assigned tickets can be started');
       }
       const updated = await tx.ticket.updateMany({
         where: { id, assigneeId: user.id, status: ticket.status, version: dto.version },

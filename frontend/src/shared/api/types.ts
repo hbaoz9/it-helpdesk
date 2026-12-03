@@ -61,6 +61,7 @@ export interface TicketRecord {
   resolutionNote: string | null;
   resolvedAt: string | null;
   closedAt: string | null;
+  sla?: TicketSlaSnapshot | null;
   remoteSupportRequested?: boolean;
   preferredDeviceId?: string | null;
   version: number;
@@ -161,6 +162,9 @@ export interface TechnicianTicketSummary {
   resolved: number;
   highPriority: number;
   requesterReplies: number;
+  slaAtRisk: number;
+  slaBreached: number;
+  slaUnknown: number;
 }
 
 export interface RemoteSupportConfig {

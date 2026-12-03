@@ -78,6 +78,9 @@ jobs:
       - name: Generate Prisma Client
         run: npx prisma generate --config prisma7.config.ts
 
+      - name: Apply migrations to CI database
+        run: npx prisma migrate deploy --config prisma7.config.ts
+
       - name: Lint
         run: npm run lint
 
