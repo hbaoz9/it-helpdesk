@@ -69,6 +69,18 @@ export class TicketsController {
   }
 
   @Roles('SUPERVISOR')
+  @Get('supervisor/count')
+  countSupervisor(
+    @Req() request: AuthenticatedRequest,
+    @Query() query: Record<string, unknown>,
+  ) {
+    return this.ticketsService.countSupervisor(
+      request.user,
+      TicketQueryDto.validate({ ...query, scope: 'supervisor' }),
+    );
+  }
+
+  @Roles('SUPERVISOR')
   @Get('supervisor/technicians')
   listTechnicians(@Req() request: AuthenticatedRequest) {
     return this.ticketsService.listTechnicians(request.user);
@@ -110,6 +122,15 @@ export class TicketsController {
     @Param('id') id: string,
   ) {
     return this.ticketsService.getSupervisorTicketActivity(request.user, id);
+  }
+
+  @Roles('SUPERVISOR')
+  @Get(':id/audit-logs')
+  getSupervisorAuditLogs(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.ticketsService.getSupervisorTicketAuditLogs(request.user, id);
   }
 
   @Roles('SUPERVISOR')

@@ -1,9 +1,10 @@
 import { apiRequest } from './client';
 import type {
+  AdminAuditLogRecord,
   Category,
   ImpactLevel,
-  SlaHealthStatus,
   SupervisorDashboardSummary,
+  SupervisorSlaFilter,
   SupervisorTechnicianSummary,
   TechnicianTicketSummary,
   TicketActivity,
@@ -11,6 +12,7 @@ import type {
   TicketRecord,
   TicketSlaSnapshot,
   TicketStatus,
+  TicketStatusGroup,
   UrgencyLevel,
 } from './types';
 
@@ -24,11 +26,13 @@ export interface CreateTicketInput {
 }
 
 export interface TicketFilters {
-  scope?: 'requested' | 'assigned';
+  scope?: 'requested' | 'assigned' | 'supervisor';
   categoryId?: string;
   status?: TicketStatus;
+  statusGroup?: TicketStatusGroup;
   priority?: TicketRecord['priority'];
-  slaStatus?: SlaHealthStatus | 'ATTENTION' | 'UNKNOWN';
+  assigneeId?: string;
+  slaStatus?: SupervisorSlaFilter;
   search?: string;
   page?: number;
   limit?: number;
@@ -162,6 +166,17 @@ export function getSupervisorDashboard(): Promise<SupervisorDashboardSummary> {
   return apiRequest('/tickets/supervisor/dashboard');
 }
 
+export function getSupervisorTicketCount(filters: TicketFilters = {}): Promise<number> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '') params.set(key, String(value));
+  }
+  const query = params.size > 0 ? `?${params.toString()}` : '';
+  return apiRequest<{ total: number }>(`/tickets/supervisor/count${query}`).then(
+    ({ total }) => total,
+  );
+}
+
 export function getSupervisorTechnicians(): Promise<SupervisorTechnicianSummary[]> {
   return apiRequest('/tickets/supervisor/technicians');
 }
@@ -172,6 +187,10 @@ export function getTicketSla(id: string): Promise<TicketSlaSnapshot> {
 
 export function getSupervisorTicketEvents(id: string): Promise<TicketActivity[]> {
   return apiRequest(`/tickets/${encodeURIComponent(id)}/events`);
+}
+
+export function getSupervisorTicketAuditLogs(id: string): Promise<AdminAuditLogRecord[]> {
+  return apiRequest(`/tickets/${encodeURIComponent(id)}/audit-logs`);
 }
 
 export function triageTicket(id: string, input: TriageTicketInput): Promise<TicketRecord> {

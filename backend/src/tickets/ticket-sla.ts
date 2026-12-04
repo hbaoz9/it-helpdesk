@@ -91,26 +91,39 @@ export function computeTicketSla(
   const responseDueAtMs = target.responseDueAt.getTime();
   const resolutionDueAtMs = target.resolutionDueAt.getTime();
 
-  const resolutionCompletedAt =
-    ticket.status === 'RESOLVED' || ticket.status === 'CLOSED'
-      ? ticket.resolvedAt
-      : null;
+  const isTerminalCompleted =
+    ticket.status === 'RESOLVED' || ticket.status === 'CLOSED';
+  const terminalCompletedAt = isTerminalCompleted
+    ? (ticket.resolvedAt ?? ticket.closedAt)
+    : null;
 
-  const responseCompletedAt = target.firstResponseAt;
+  const resolutionCompletedAt = terminalCompletedAt;
+  const responseCompletedAt =
+    target.firstResponseAt ?? (isTerminalCompleted ? terminalCompletedAt : null);
 
-  const responseStatus = ticket.status === 'REJECTED' ? 'EXCLUDED' : evaluateMetricStatus(
-    createdAtMs,
-    responseDueAtMs,
-    responseCompletedAt ? responseCompletedAt.getTime() : null,
-    now.getTime(),
-  );
+  const responseStatus: SlaHealthStatus =
+    ticket.status === 'REJECTED'
+      ? 'EXCLUDED'
+      : isTerminalCompleted && responseCompletedAt === null
+        ? 'EXCLUDED'
+        : evaluateMetricStatus(
+            createdAtMs,
+            responseDueAtMs,
+            responseCompletedAt ? responseCompletedAt.getTime() : null,
+            now.getTime(),
+          );
 
-  const resolutionStatus = ticket.status === 'REJECTED' ? 'EXCLUDED' : evaluateMetricStatus(
-    createdAtMs,
-    resolutionDueAtMs,
-    resolutionCompletedAt ? resolutionCompletedAt.getTime() : null,
-    now.getTime(),
-  );
+  const resolutionStatus: SlaHealthStatus =
+    ticket.status === 'REJECTED'
+      ? 'EXCLUDED'
+      : isTerminalCompleted && resolutionCompletedAt === null
+        ? 'EXCLUDED'
+        : evaluateMetricStatus(
+            createdAtMs,
+            resolutionDueAtMs,
+            resolutionCompletedAt ? resolutionCompletedAt.getTime() : null,
+            now.getTime(),
+          );
 
   return {
     ticketId: ticket.id,

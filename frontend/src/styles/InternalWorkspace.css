@@ -6,11 +6,20 @@
 .iw-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .iw-muted { color: #64748b; }
 .iw-stat { height: 100%; padding: 20px; }
-.iw-stat-label { color: #64748b; font-size: 14px; }
+.iw-stat-clickable { cursor: pointer; transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease; }
+.iw-stat-clickable:hover { border-color: #93c5fd; box-shadow: 0 10px 24px rgba(37, 99, 235, 0.08); transform: translateY(-1px); }
+.iw-stat-clickable.is-active { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14); }
+.iw-stat-label { color: #64748b; font-size: 13px; font-weight: 500; }
 .iw-stat-value { margin-top: 6px; font-size: 26px; font-weight: 800; line-height: 1.35; color: #172b4d; }
 .iw-stat-value.is-cyan { color: #2563eb; }
 .iw-stat-value.is-amber { color: #b45309; }
 .iw-stat-value.is-green { color: #15803d; }
+.iw-stat-value.is-red { color: #dc2626; }
+.iw-stat-meta { margin-top: 6px; color: #64748b; font-size: 12px; line-height: 1.45; }
+.iw-sla-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.iw-sla-deadline { font-size: 12px; color: #64748b; }
+.iw-sla-deadline.is-breached { color: #dc2626; font-weight: 500; }
+.iw-sla-deadline.is-risk { color: #b45309; font-weight: 500; }
 .iw-ticket-code { color: #2563eb; font-weight: 600; }
 .iw-ticket-title { color: #172b4d; font-weight: 600; }
 .iw-detail-title { margin: 0 0 16px; color: #172b4d; font-size: 18px; font-weight: 700; }

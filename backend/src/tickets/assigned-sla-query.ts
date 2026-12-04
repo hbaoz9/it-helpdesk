@@ -1,5 +1,114 @@
 import { Prisma } from '../generated/prisma/client.js';
-import type { TicketQueryDto } from './dto/ticket-query.dto.js';
+import type { TicketQueryDto, TicketStatusGroup } from './dto/ticket-query.dto.js';
+
+const STATUS_GROUP_VALUES: Record<TicketStatusGroup, string[]> = {
+  QUEUE: ['NEW', 'TRIAGED'],
+  IN_PROGRESS: ['ASSIGNED', 'IN_PROGRESS', 'WAITING_REQUESTER'],
+  RESOLVED: ['RESOLVED', 'CLOSED'],
+  OPEN: ['NEW', 'TRIAGED', 'ASSIGNED', 'IN_PROGRESS', 'WAITING_REQUESTER'],
+};
+
+function buildTicketSlaCte(
+  conditions: Prisma.Sql[],
+  now: Date,
+) {
+  const whereClause =
+    conditions.length > 0
+      ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`
+      : Prisma.empty;
+
+  return Prisma.sql`
+    WITH metrics AS (
+      SELECT t.id, t.created_at, t.status::text AS ticket_status,
+        s.response_due_at, s.resolution_due_at,
+        s.first_response_at, t.resolved_at, t.closed_at,
+        CASE
+          WHEN s.id IS NULL
+            OR s.response_target_minutes IS NULL OR s.response_target_minutes <= 0
+            OR s.resolution_target_minutes IS NULL OR s.resolution_target_minutes <= 0
+            OR s.response_due_at IS NULL OR s.resolution_due_at IS NULL THEN 'UNKNOWN'
+          WHEN t.status::text = 'REJECTED' THEN 'EXCLUDED'
+          WHEN COALESCE(
+            s.first_response_at,
+            CASE WHEN t.status::text IN ('RESOLVED', 'CLOSED')
+              THEN COALESCE(t.resolved_at, t.closed_at)
+            END
+          ) IS NOT NULL THEN
+            CASE
+              WHEN COALESCE(
+                s.first_response_at,
+                CASE WHEN t.status::text IN ('RESOLVED', 'CLOSED')
+                  THEN COALESCE(t.resolved_at, t.closed_at)
+                END
+              ) <= s.response_due_at THEN 'MET'
+              ELSE 'BREACHED'
+            END
+          WHEN t.status::text IN ('RESOLVED', 'CLOSED') THEN 'EXCLUDED'
+          WHEN ${now} > s.response_due_at THEN 'BREACHED'
+          WHEN ${now} >= t.created_at + (s.response_due_at - t.created_at) * 0.8 THEN 'AT_RISK'
+          ELSE 'ON_TRACK'
+        END AS response_status,
+        CASE
+          WHEN s.id IS NULL
+            OR s.response_target_minutes IS NULL OR s.response_target_minutes <= 0
+            OR s.resolution_target_minutes IS NULL OR s.resolution_target_minutes <= 0
+            OR s.response_due_at IS NULL OR s.resolution_due_at IS NULL THEN 'UNKNOWN'
+          WHEN t.status::text = 'REJECTED' THEN 'EXCLUDED'
+          WHEN t.status::text IN ('RESOLVED', 'CLOSED') THEN
+            CASE
+              WHEN COALESCE(t.resolved_at, t.closed_at) IS NULL THEN 'EXCLUDED'
+              WHEN COALESCE(t.resolved_at, t.closed_at) <= s.resolution_due_at THEN 'MET'
+              ELSE 'BREACHED'
+            END
+          WHEN ${now} > s.resolution_due_at THEN 'BREACHED'
+          WHEN ${now} >= t.created_at + (s.resolution_due_at - t.created_at) * 0.8 THEN 'AT_RISK'
+          ELSE 'ON_TRACK'
+        END AS resolution_status
+      FROM tickets t
+      LEFT JOIN ticket_sla s ON s.ticket_id = t.id
+      ${whereClause}
+    ),
+    ranked AS (
+      SELECT *,
+        CASE
+          WHEN response_status = 'UNKNOWN' THEN 'UNKNOWN'
+          WHEN response_status = 'EXCLUDED' AND resolution_status = 'EXCLUDED' THEN 'EXCLUDED'
+          WHEN response_status = 'BREACHED' OR resolution_status = 'BREACHED' THEN 'BREACHED'
+          WHEN response_status = 'AT_RISK' OR resolution_status = 'AT_RISK' THEN 'AT_RISK'
+          WHEN response_status = 'ON_TRACK' OR resolution_status = 'ON_TRACK' THEN 'ON_TRACK'
+          ELSE 'MET'
+        END AS overall_status
+      FROM metrics
+    )
+  `;
+}
+
+function attentionOrderSql(now: Date) {
+  return Prisma.sql`
+    CASE WHEN overall_status = 'BREACHED' THEN 0 ELSE 1 END,
+    CASE WHEN overall_status = 'BREACHED' THEN
+      GREATEST(
+        CASE WHEN response_status = 'BREACHED'
+          THEN EXTRACT(EPOCH FROM (COALESCE(first_response_at, CASE WHEN ticket_status IN ('RESOLVED', 'CLOSED') THEN COALESCE(resolved_at, closed_at) END, ${now}) - response_due_at))
+          ELSE 0 END,
+        CASE WHEN resolution_status = 'BREACHED'
+          THEN EXTRACT(EPOCH FROM (COALESCE(CASE WHEN ticket_status IN ('RESOLVED', 'CLOSED') THEN COALESCE(resolved_at, closed_at) END, ${now}) - resolution_due_at))
+          ELSE 0 END
+      )
+    END DESC,
+    CASE WHEN overall_status = 'AT_RISK' THEN
+      LEAST(
+        CASE WHEN response_status = 'AT_RISK'
+          THEN EXTRACT(EPOCH FROM (response_due_at - ${now}))
+          ELSE 'Infinity'::numeric END,
+        CASE WHEN resolution_status = 'AT_RISK'
+          THEN EXTRACT(EPOCH FROM (resolution_due_at - ${now}))
+          ELSE 'Infinity'::numeric END
+      )
+    END ASC,
+    created_at DESC, id DESC
+  `;
+}
 
 // Keep SLA filtering in PostgreSQL so a Technician's ticket count does not
 // determine API memory use. These expressions mirror computeTicketSla.
@@ -21,47 +130,7 @@ export function assignedSlaRows(
     )`);
   }
 
-  return Prisma.sql`
-    WITH metrics AS (
-      SELECT t.id, t.created_at, s.response_due_at, s.resolution_due_at,
-        s.first_response_at, t.resolved_at,
-        CASE
-          WHEN s.id IS NULL OR s.response_target_minutes IS NULL
-            OR s.resolution_target_minutes IS NULL THEN 'UNKNOWN'
-          WHEN t.status::text = 'REJECTED' THEN 'EXCLUDED'
-          WHEN s.first_response_at IS NOT NULL THEN
-            CASE WHEN s.first_response_at <= s.response_due_at THEN 'MET' ELSE 'BREACHED' END
-          WHEN ${now} > s.response_due_at THEN 'BREACHED'
-          WHEN ${now} >= t.created_at + (s.response_due_at - t.created_at) * 0.8 THEN 'AT_RISK'
-          ELSE 'ON_TRACK'
-        END AS response_status,
-        CASE
-          WHEN s.id IS NULL OR s.response_target_minutes IS NULL
-            OR s.resolution_target_minutes IS NULL THEN 'UNKNOWN'
-          WHEN t.status::text = 'REJECTED' THEN 'EXCLUDED'
-          WHEN t.status::text IN ('RESOLVED', 'CLOSED') AND t.resolved_at IS NOT NULL THEN
-            CASE WHEN t.resolved_at <= s.resolution_due_at THEN 'MET' ELSE 'BREACHED' END
-          WHEN ${now} > s.resolution_due_at THEN 'BREACHED'
-          WHEN ${now} >= t.created_at + (s.resolution_due_at - t.created_at) * 0.8 THEN 'AT_RISK'
-          ELSE 'ON_TRACK'
-        END AS resolution_status
-      FROM tickets t
-      LEFT JOIN ticket_sla s ON s.ticket_id = t.id
-      WHERE ${Prisma.join(conditions, ' AND ')}
-    ),
-    ranked AS (
-      SELECT *,
-        CASE
-          WHEN response_status = 'UNKNOWN' THEN 'UNKNOWN'
-          WHEN response_status = 'EXCLUDED' AND resolution_status = 'EXCLUDED' THEN 'EXCLUDED'
-          WHEN response_status = 'BREACHED' OR resolution_status = 'BREACHED' THEN 'BREACHED'
-          WHEN response_status = 'AT_RISK' OR resolution_status = 'AT_RISK' THEN 'AT_RISK'
-          WHEN response_status = 'ON_TRACK' OR resolution_status = 'ON_TRACK' THEN 'ON_TRACK'
-          ELSE 'MET'
-        END AS overall_status
-      FROM metrics
-    )
-  `;
+  return buildTicketSlaCte(conditions, now);
 }
 
 export function assignedSlaPage(
@@ -76,30 +145,7 @@ export function assignedSlaPage(
     ? Prisma.sql`overall_status IN ('AT_RISK', 'BREACHED')`
     : Prisma.sql`overall_status = ${status}`;
   const order = status === 'ATTENTION'
-    ? Prisma.sql`
-        CASE WHEN overall_status = 'BREACHED' THEN 0 ELSE 1 END,
-        CASE WHEN overall_status = 'BREACHED' THEN
-          GREATEST(
-            CASE WHEN response_status = 'BREACHED'
-              THEN EXTRACT(EPOCH FROM (COALESCE(first_response_at, ${now}) - response_due_at))
-              ELSE 0 END,
-            CASE WHEN resolution_status = 'BREACHED'
-              THEN EXTRACT(EPOCH FROM (COALESCE(resolved_at, ${now}) - resolution_due_at))
-              ELSE 0 END
-          )
-        END DESC,
-        CASE WHEN overall_status = 'AT_RISK' THEN
-          LEAST(
-            CASE WHEN response_status = 'AT_RISK'
-              THEN EXTRACT(EPOCH FROM (response_due_at - ${now}))
-              ELSE 'Infinity'::numeric END,
-            CASE WHEN resolution_status = 'AT_RISK'
-              THEN EXTRACT(EPOCH FROM (resolution_due_at - ${now}))
-              ELSE 'Infinity'::numeric END
-          )
-        END ASC,
-        created_at DESC, id DESC
-      `
+    ? attentionOrderSql(now)
     : Prisma.sql`created_at DESC, id DESC`;
   return Prisma.sql`
     ${assignedSlaRows(technicianId, now, query)}
@@ -116,9 +162,82 @@ export function assignedSlaSummary(technicianId: string, now: Date) {
       COUNT(*) FILTER (WHERE overall_status = 'BREACHED') AS "breached",
       COUNT(*) FILTER (WHERE overall_status = 'UNKNOWN') AS "unknown"
     FROM ranked
-    WHERE id IN (
-      SELECT id FROM tickets WHERE status::text IN
-        ('NEW', 'TRIAGED', 'ASSIGNED', 'IN_PROGRESS', 'WAITING_REQUESTER')
-    )
+    WHERE ticket_status IN
+      ('NEW', 'TRIAGED', 'ASSIGNED', 'IN_PROGRESS', 'WAITING_REQUESTER')
+  `;
+}
+
+function supervisorConditions(query: TicketQueryDto = {}): Prisma.Sql[] {
+  const conditions: Prisma.Sql[] = [];
+  if (query.categoryId) conditions.push(Prisma.sql`t.category_id = ${query.categoryId}::uuid`);
+  if (query.status) {
+    conditions.push(Prisma.sql`t.status::text = ${query.status}`);
+  } else if (query.statusGroup) {
+    const allowed = STATUS_GROUP_VALUES[query.statusGroup];
+    conditions.push(
+      Prisma.sql`t.status::text IN (${Prisma.join(allowed.map((s) => Prisma.sql`${s}`), ', ')})`,
+    );
+  }
+  if (query.priority) conditions.push(Prisma.sql`t.priority::text = ${query.priority}`);
+  if (query.assigneeId === 'UNASSIGNED') {
+    conditions.push(Prisma.sql`t.assignee_id IS NULL`);
+  } else if (query.assigneeId) {
+    conditions.push(Prisma.sql`t.assignee_id = ${query.assigneeId}::uuid`);
+  }
+  if (query.search) {
+    const search = `%${query.search.replace(/[\\%_]/g, '\\$&')}%`;
+    conditions.push(Prisma.sql`(
+      t.code ILIKE ${search} OR t.title ILIKE ${search}
+      OR t.description ILIKE ${search}
+      OR EXISTS (SELECT 1 FROM users u WHERE u.id = t.requester_id AND u.full_name ILIKE ${search})
+      OR EXISTS (SELECT 1 FROM users a WHERE a.id = t.assignee_id AND a.full_name ILIKE ${search})
+    )`);
+  }
+  return conditions;
+}
+
+function supervisorSlaMatching(slaStatus: TicketQueryDto['slaStatus']): Prisma.Sql {
+  const activeStatuses = Prisma.sql`ticket_status IN ('NEW', 'TRIAGED', 'ASSIGNED', 'IN_PROGRESS', 'WAITING_REQUESTER')`;
+  const completedStatuses = Prisma.sql`ticket_status IN ('RESOLVED', 'CLOSED')`;
+  switch (slaStatus) {
+    case 'ATTENTION':
+      return Prisma.sql`${activeStatuses} AND overall_status IN ('AT_RISK', 'BREACHED')`;
+    case 'BREACHED':
+      return Prisma.sql`${activeStatuses} AND overall_status = 'BREACHED'`;
+    case 'AT_RISK':
+      return Prisma.sql`${activeStatuses} AND overall_status = 'AT_RISK'`;
+    case 'ON_TRACK':
+      return Prisma.sql`${activeStatuses} AND overall_status = 'ON_TRACK'`;
+    case 'COMPLETED_BREACHED':
+      return Prisma.sql`${completedStatuses} AND overall_status = 'BREACHED'`;
+    case 'MET':
+      return Prisma.sql`${completedStatuses} AND overall_status = 'MET'`;
+    default:
+      return Prisma.sql`overall_status = ${slaStatus}`;
+  }
+}
+
+export function supervisorSlaPage(now: Date, query: TicketQueryDto) {
+  const skip = ((query.page ?? 1) - 1) * (query.limit ?? 100);
+  const take = query.limit ?? 100;
+  const matching = supervisorSlaMatching(query.slaStatus);
+  const order =
+    query.slaStatus === 'ATTENTION' ||
+    query.slaStatus === 'BREACHED' ||
+    query.slaStatus === 'AT_RISK'
+      ? attentionOrderSql(now)
+      : Prisma.sql`created_at DESC, id DESC`;
+  return Prisma.sql`
+    ${buildTicketSlaCte(supervisorConditions(query), now)}
+    SELECT id FROM ranked WHERE ${matching}
+    ORDER BY ${order} LIMIT ${take} OFFSET ${skip}
+  `;
+}
+
+export function supervisorSlaCount(now: Date, query: TicketQueryDto) {
+  const matching = supervisorSlaMatching(query.slaStatus);
+  return Prisma.sql`
+    ${buildTicketSlaCte(supervisorConditions(query), now)}
+    SELECT COUNT(*) AS total FROM ranked WHERE ${matching}
   `;
 }

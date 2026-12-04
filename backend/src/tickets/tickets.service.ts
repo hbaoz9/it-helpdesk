@@ -22,7 +22,10 @@ import { CategoriesService } from '../categories/categories.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import type { CreateTicketDto } from './dto/create-ticket.dto.js';
-import type { TicketQueryDto } from './dto/ticket-query.dto.js';
+import type {
+  TicketQueryDto,
+  TicketStatusGroup,
+} from './dto/ticket-query.dto.js';
 import type { TicketActionDto } from './dto/ticket-action.dto.js';
 import type { TicketCommentDto } from './dto/ticket-comment.dto.js';
 import type {
@@ -35,7 +38,12 @@ import {
   type PersistedSlaTarget,
   type TicketSlaSnapshot,
 } from './ticket-sla.js';
-import { assignedSlaPage, assignedSlaSummary } from './assigned-sla-query.js';
+import {
+  assignedSlaPage,
+  assignedSlaSummary,
+  supervisorSlaCount,
+  supervisorSlaPage,
+} from './assigned-sla-query.js';
 
 export interface SupervisorTechnicianSummary {
   id: string;
@@ -53,6 +61,8 @@ export interface SupervisorDashboardSummary {
   totalTickets: number;
   unassignedCount: number;
   triageQueueCount: number;
+  inProgressCount: number;
+  resolvedCount: number;
   byStatus: Record<TicketStatus, number>;
   byPriority: Record<TicketPriority, number>;
   sla: {
@@ -60,8 +70,10 @@ export interface SupervisorDashboardSummary {
     atRisk: number;
     breached: number;
     met: number;
+    completedBreached: number;
     excluded: number;
     unknown: number;
+    activeUnknown: number;
   };
   workloadByTechnician: SupervisorTechnicianSummary[];
 }
@@ -73,6 +85,13 @@ const OPEN_TICKET_STATUSES: TicketStatus[] = [
   'IN_PROGRESS',
   'WAITING_REQUESTER',
 ];
+
+const SUPERVISOR_STATUS_GROUPS: Record<TicketStatusGroup, TicketStatus[]> = {
+  QUEUE: ['NEW', 'TRIAGED'],
+  IN_PROGRESS: ['ASSIGNED', 'IN_PROGRESS', 'WAITING_REQUESTER'],
+  RESOLVED: ['RESOLVED', 'CLOSED'],
+  OPEN: OPEN_TICKET_STATUSES,
+};
 import type { TicketTextActionDto } from './dto/ticket-text-action.dto.js';
 
 @Injectable()
@@ -164,37 +183,50 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     } else if (query.scope === 'assigned') {
       this.requireTechnician(user);
       where = { assigneeId: user.id };
+    } else if (query.scope === 'supervisor') {
+      this.requireSupervisor(user);
+      where = this.buildSupervisorWhere(query);
     } else {
       where = { AND: [this.accessScope(user)] };
     }
 
-    if (query.categoryId) where.categoryId = query.categoryId;
-    if (query.status) where.status = query.status as TicketStatus;
-    if (query.priority) where.priority = query.priority as TicketPriority;
-    if (query.search) {
-      where.OR = [
-        { code: { contains: query.search, mode: 'insensitive' } },
-        { title: { contains: query.search, mode: 'insensitive' } },
-        { description: { contains: query.search, mode: 'insensitive' } },
-        { requester: { fullName: { contains: query.search, mode: 'insensitive' } } },
-      ];
+    if (query.scope !== 'supervisor') {
+      if (query.categoryId) where.categoryId = query.categoryId;
+      if (query.status) where.status = query.status as TicketStatus;
+      if (query.priority) where.priority = query.priority as TicketPriority;
+      if (query.search) {
+        where.OR = [
+          { code: { contains: query.search, mode: 'insensitive' } },
+          { title: { contains: query.search, mode: 'insensitive' } },
+          { description: { contains: query.search, mode: 'insensitive' } },
+          { requester: { fullName: { contains: query.search, mode: 'insensitive' } } },
+        ];
+      }
     }
 
     const skip = ((query.page ?? 1) - 1) * (query.limit ?? 100);
     const take = query.limit ?? 100;
-    const filterBySla = query.scope === 'assigned' && query.slaStatus !== undefined;
+    const includeSla =
+      query.scope === 'assigned' || query.scope === 'supervisor';
+    const filterBySla = includeSla && query.slaStatus !== undefined;
     const now = new Date();
     const pageIds = filterBySla
-      ? await this.prisma.$queryRaw<{ id: string }[]>(assignedSlaPage(user.id, now, query))
+      ? await this.prisma.$queryRaw<{ id: string }[]>(
+          query.scope === 'assigned'
+            ? assignedSlaPage(user.id, now, query)
+            : supervisorSlaPage(now, query),
+        )
       : null;
     if (pageIds?.length === 0) return [];
     const tickets = await this.prisma.ticket.findMany({
-      where: pageIds ? { AND: [where, { id: { in: pageIds.map(({ id }) => id) } }] } : where,
+      where: pageIds
+        ? { AND: [where, { id: { in: pageIds.map(({ id }) => id) } }] }
+        : where,
       include: {
         category: true,
         requester: { select: { id: true, fullName: true } },
         assignee: { select: { id: true, fullName: true } },
-        ...(query.scope === 'assigned'
+        ...(includeSla
           ? { ticketSla: { include: { slaPolicy: { select: { priority: true } } } } }
           : {}),
       },
@@ -203,16 +235,18 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
       ...(!filterBySla ? { skip, take } : {}),
     });
 
-    if (query.scope === 'assigned') {
-      const assignedTickets = tickets.map(({ ticketSla, ...ticket }) => ({
+    if (includeSla) {
+      const ticketsWithSla = tickets.map(({ ticketSla, ...ticket }) => ({
         ...ticket,
         sla: this.hasSlaSnapshot(ticketSla)
           ? computeTicketSla(ticket, ticketSla, now)
           : null,
       }));
-      if (!pageIds) return assignedTickets;
+      if (!pageIds) return ticketsWithSla;
       const order = new Map(pageIds.map(({ id }, index) => [id, index]));
-      return assignedTickets.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+      return ticketsWithSla.sort(
+        (a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0),
+      );
     }
 
     return tickets.map(({ ticketSla, ...ticket }) => {
@@ -221,7 +255,29 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     });
   }
 
-  async findById(user: AuthenticatedUser, id: string, scope?: 'requested' | 'assigned') {
+  async countSupervisor(
+    user: AuthenticatedUser,
+    query: TicketQueryDto,
+    now = new Date(),
+  ): Promise<{ total: number }> {
+    this.requireSupervisor(user);
+    if (query.slaStatus !== undefined) {
+      const rows = await this.prisma.$queryRaw<{ total: bigint }[]>(
+        supervisorSlaCount(now, query),
+      );
+      return { total: Number(rows[0]?.total ?? 0) };
+    }
+    const total = await this.prisma.ticket.count({
+      where: this.buildSupervisorWhere(query),
+    });
+    return { total };
+  }
+
+  async findById(
+    user: AuthenticatedUser,
+    id: string,
+    scope?: 'requested' | 'assigned' | 'supervisor',
+  ) {
     this.requireTicketRole(user);
     let where: Prisma.TicketWhereInput;
     if (scope === 'requested') {
@@ -230,6 +286,9 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     } else if (scope === 'assigned') {
       this.requireTechnician(user);
       where = { id, assigneeId: user.id };
+    } else if (scope === 'supervisor') {
+      this.requireSupervisor(user);
+      where = { id };
     } else {
       where = { id, AND: [this.accessScope(user)] };
     }
@@ -791,7 +850,10 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
         where: { id },
         select: {
           id: true,
+          code: true,
+          title: true,
           status: true,
+          requesterId: true,
           categoryId: true,
           impact: true,
           urgency: true,
@@ -867,6 +929,47 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
           createdAt: now,
         },
       });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: 'TICKET_TRIAGED',
+          entityType: 'TICKET',
+          entityId: id,
+          ticketId: id,
+          reason: dto.reason ?? null,
+          beforeJson: JSON.stringify({
+            status: ticket.status,
+            categoryId: ticket.categoryId,
+            impact: ticket.impact,
+            urgency: ticket.urgency,
+            priority: ticket.priority,
+          }),
+          afterJson: JSON.stringify({
+            status: 'TRIAGED',
+            categoryId: nextCategoryId,
+            impact: nextImpact,
+            urgency: nextUrgency,
+            priority: nextPriority,
+          }),
+          createdAt: now,
+        },
+      });
+
+      const ticketLabel = ticket.code ?? id;
+      const ticketTitle = ticket.title ?? ticketLabel;
+      if (ticket.requesterId && ticket.requesterId !== user.id) {
+        await tx.notification.create({
+          data: {
+            userId: ticket.requesterId,
+            ticketId: id,
+            eventKey: `ticket_triaged:${id}:v${dto.version + 1}`,
+            title: `Ticket ${ticketLabel} đã được phân loại (${nextPriority})`,
+            message: `${user.fullName} đã phân loại yêu cầu "${ticketTitle}" sang trạng thái TRIAGED với mức ưu tiên ${nextPriority}.${dto.reason ? ` Ghi chú: ${dto.reason}` : ''}`,
+            createdAt: now,
+          },
+        });
+      }
     });
 
     return this.findById(user, id);
@@ -884,6 +987,9 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
         where: { id },
         select: {
           id: true,
+          code: true,
+          title: true,
+          priority: true,
           status: true,
           requesterId: true,
           assigneeId: true,
@@ -903,6 +1009,11 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
       if (dto.assigneeId === ticket.requesterId) {
         throw new BadRequestException(
           'Technician cannot be assigned to their own requested ticket',
+        );
+      }
+      if (ticket.assigneeId === dto.assigneeId) {
+        throw new BadRequestException(
+          'Ticket is already assigned to this technician',
         );
       }
 
@@ -962,6 +1073,79 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
           createdAt: now,
         },
       });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: isReassign ? 'TICKET_REASSIGNED' : 'TICKET_ASSIGNED',
+          entityType: 'TICKET',
+          entityId: id,
+          ticketId: id,
+          reason: dto.reason ?? null,
+          beforeJson: JSON.stringify({
+            status: ticket.status,
+            assigneeId: ticket.assigneeId,
+            assigneeName: ticket.assignee?.fullName ?? null,
+          }),
+          afterJson: JSON.stringify({
+            status: nextStatus,
+            assigneeId: technician.id,
+            assigneeName: technician.fullName,
+          }),
+          createdAt: now,
+        },
+      });
+
+      const ticketLabel = ticket.code ?? id;
+      const ticketTitle = ticket.title ?? ticketLabel;
+      const nextVersion = dto.version + 1;
+      const prioritySuffix = ticket.priority ? ` (${ticket.priority})` : '';
+
+      await tx.notification.create({
+        data: {
+          userId: technician.id,
+          ticketId: id,
+          eventKey: `ticket_${isReassign ? 'reassigned_to' : 'assigned'}:${id}:v${nextVersion}:${technician.id}`,
+          title: isReassign
+            ? `Bạn được điều chuyển Ticket ${ticketLabel}`
+            : `Bạn được phân công Ticket ${ticketLabel}`,
+          message: `${user.fullName} đã ${isReassign ? `điều chuyển từ ${ticket.assignee!.fullName} sang bạn` : 'phân công cho bạn'} xử lý yêu cầu "${ticketTitle}"${prioritySuffix}.${dto.reason ? ` Lý do: ${dto.reason}` : ''}`,
+          createdAt: now,
+        },
+      });
+
+      if (isReassign && ticket.assignee && ticket.assignee.id !== technician.id) {
+        await tx.notification.create({
+          data: {
+            userId: ticket.assignee.id,
+            ticketId: id,
+            eventKey: `ticket_reassigned_from:${id}:v${nextVersion}:${ticket.assignee.id}`,
+            title: `Ticket ${ticketLabel} đã được điều chuyển`,
+            message: `${user.fullName} đã điều chuyển yêu cầu "${ticketTitle}" cho kỹ thuật viên ${technician.fullName}.${dto.reason ? ` Lý do: ${dto.reason}` : ''}`,
+            createdAt: now,
+          },
+        });
+      }
+
+      if (
+        ticket.requesterId &&
+        ticket.requesterId !== technician.id &&
+        ticket.requesterId !== ticket.assignee?.id &&
+        ticket.requesterId !== user.id
+      ) {
+        await tx.notification.create({
+          data: {
+            userId: ticket.requesterId,
+            ticketId: id,
+            eventKey: `ticket_${isReassign ? 'reassigned' : 'assigned'}_requester:${id}:v${nextVersion}`,
+            title: isReassign
+              ? `Ticket ${ticketLabel} đã thay đổi kỹ thuật viên`
+              : `Ticket ${ticketLabel} đã có kỹ thuật viên phụ trách`,
+            message: `${user.fullName} đã ${isReassign ? 'chuyển' : 'phân công'} yêu cầu "${ticketTitle}" cho kỹ thuật viên ${technician.fullName}.`,
+            createdAt: now,
+          },
+        });
+      }
     });
 
     return this.findById(user, id);
@@ -977,7 +1161,13 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.prisma.$transaction(async (tx) => {
       const ticket = await tx.ticket.findFirst({
         where: { id },
-        select: { id: true, status: true },
+        select: {
+          id: true,
+          code: true,
+          title: true,
+          status: true,
+          requesterId: true,
+        },
       });
       if (!ticket) throw new NotFoundException('Ticket not found');
 
@@ -1011,6 +1201,35 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
           createdAt: now,
         },
       });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: 'TICKET_REJECTED',
+          entityType: 'TICKET',
+          entityId: id,
+          ticketId: id,
+          reason: dto.reason ?? null,
+          beforeJson: JSON.stringify({ status: ticket.status }),
+          afterJson: JSON.stringify({ status: 'REJECTED' }),
+          createdAt: now,
+        },
+      });
+
+      const ticketLabel = ticket.code ?? id;
+      const ticketTitle = ticket.title ?? ticketLabel;
+      if (ticket.requesterId && ticket.requesterId !== user.id) {
+        await tx.notification.create({
+          data: {
+            userId: ticket.requesterId,
+            ticketId: id,
+            eventKey: `ticket_rejected:${id}:v${dto.version + 1}`,
+            title: `Ticket ${ticketLabel} đã bị từ chối`,
+            message: `${user.fullName} đã từ chối yêu cầu "${ticketTitle}". Lý do: ${dto.reason}`,
+            createdAt: now,
+          },
+        });
+      }
     });
 
     return this.findById(user, id);
@@ -1026,7 +1245,15 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.prisma.$transaction(async (tx) => {
       const ticket = await tx.ticket.findFirst({
         where: { id },
-        select: { id: true, status: true, priority: true },
+        select: {
+          id: true,
+          code: true,
+          title: true,
+          status: true,
+          priority: true,
+          requesterId: true,
+          assigneeId: true,
+        },
       });
       if (!ticket) throw new NotFoundException('Ticket not found');
 
@@ -1037,6 +1264,12 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       const nextPriority = dto.priority as TicketPriority;
+      if (nextPriority === ticket.priority) {
+        throw new BadRequestException(
+          'New priority must differ from current priority',
+        );
+      }
+
       const updated = await tx.ticket.updateMany({
         where: { id, status: ticket.status, version: dto.version },
         data: {
@@ -1060,6 +1293,60 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
           createdAt: now,
         },
       });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: 'TICKET_PRIORITY_OVERRIDDEN',
+          entityType: 'TICKET',
+          entityId: id,
+          ticketId: id,
+          reason: dto.reason,
+          beforeJson: JSON.stringify({
+            priority: ticket.priority,
+            status: ticket.status,
+          }),
+          afterJson: JSON.stringify({
+            priority: nextPriority,
+            status: ticket.status,
+          }),
+          createdAt: now,
+        },
+      });
+
+      const ticketLabel = ticket.code ?? id;
+      const ticketTitle = ticket.title ?? ticketLabel;
+      const nextVersion = dto.version + 1;
+
+      if (ticket.assigneeId) {
+        await tx.notification.create({
+          data: {
+            userId: ticket.assigneeId,
+            ticketId: id,
+            eventKey: `ticket_priority_override:${id}:v${nextVersion}:${ticket.assigneeId}`,
+            title: `Ticket ${ticketLabel} đổi mức ưu tiên: ${ticket.priority} → ${nextPriority}`,
+            message: `${user.fullName} đã điều chỉnh mức ưu tiên yêu cầu "${ticketTitle}" từ ${ticket.priority} sang ${nextPriority}. Lý do: ${dto.reason}`,
+            createdAt: now,
+          },
+        });
+      }
+
+      if (
+        ticket.requesterId &&
+        ticket.requesterId !== ticket.assigneeId &&
+        ticket.requesterId !== user.id
+      ) {
+        await tx.notification.create({
+          data: {
+            userId: ticket.requesterId,
+            ticketId: id,
+            eventKey: `ticket_priority_override_requester:${id}:v${nextVersion}`,
+            title: `Ticket ${ticketLabel} đã cập nhật mức ưu tiên (${nextPriority})`,
+            message: `${user.fullName} đã điều chỉnh mức ưu tiên yêu cầu "${ticketTitle}" từ ${ticket.priority} sang ${nextPriority}. Lý do: ${dto.reason}`,
+            createdAt: now,
+          },
+        });
+      }
     });
 
     return this.findById(user, id);
@@ -1086,6 +1373,24 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
         actor: { select: { id: true, fullName: true } },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  async getSupervisorTicketAuditLogs(user: AuthenticatedUser, id: string) {
+    this.requireSupervisor(user);
+    const ticket = await this.prisma.ticket.findFirst({
+      where: { id },
+      select: { id: true },
+    });
+    if (!ticket) throw new NotFoundException('Ticket not found');
+
+    return this.prisma.auditLog.findMany({
+      where: { ticketId: id },
+      include: {
+        actor: { select: { id: true, fullName: true, email: true } },
+        ticket: { select: { id: true, code: true, title: true } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
   }
 
@@ -1160,8 +1465,10 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
       atRisk: 0,
       breached: 0,
       met: 0,
+      completedBreached: 0,
       excluded: 0,
       unknown: 0,
+      activeUnknown: 0,
     };
 
     let unassignedCount = 0;
@@ -1171,10 +1478,11 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
       byStatus[ticket.status]++;
       byPriority[ticket.priority]++;
 
-      if (
-        !ticket.assigneeId &&
-        OPEN_TICKET_STATUSES.includes(ticket.status)
-      ) {
+      const isOpen = OPEN_TICKET_STATUSES.includes(ticket.status);
+      const isCompleted =
+        ticket.status === 'RESOLVED' || ticket.status === 'CLOSED';
+
+      if (!ticket.assigneeId && isOpen) {
         unassignedCount++;
       }
       if (ticket.status === 'NEW' || ticket.status === 'TRIAGED') {
@@ -1183,21 +1491,45 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
 
       if (!this.hasSlaSnapshot(ticket.ticketSla)) {
         sla.unknown++;
+        if (isOpen) {
+          sla.activeUnknown++;
+        }
         continue;
       }
+
       const slaSnap = computeTicketSla(ticket, ticket.ticketSla, now);
 
-      if (slaSnap.overallStatus === 'BREACHED') sla.breached++;
-      else if (slaSnap.overallStatus === 'AT_RISK') sla.atRisk++;
-      else if (slaSnap.overallStatus === 'ON_TRACK') sla.onTrack++;
-      else if (slaSnap.overallStatus === 'MET') sla.met++;
-      else sla.excluded++;
+      if (ticket.status === 'REJECTED' || slaSnap.overallStatus === 'EXCLUDED') {
+        sla.excluded++;
+      } else if (isCompleted) {
+        // Completed (RESOLVED / CLOSED) tickets must never be counted into active
+        // onTrack / atRisk / breached SLA risk counters.
+        if (slaSnap.overallStatus === 'MET') sla.met++;
+        else if (slaSnap.overallStatus === 'BREACHED') sla.completedBreached++;
+        else sla.excluded++;
+      } else if (slaSnap.overallStatus === 'BREACHED') {
+        sla.breached++;
+      } else if (slaSnap.overallStatus === 'AT_RISK') {
+        sla.atRisk++;
+      } else if (slaSnap.overallStatus === 'ON_TRACK') {
+        sla.onTrack++;
+      } else if (slaSnap.overallStatus === 'MET') {
+        sla.met++;
+      } else {
+        sla.excluded++;
+      }
     }
+
+    const inProgressCount =
+      byStatus.ASSIGNED + byStatus.IN_PROGRESS + byStatus.WAITING_REQUESTER;
+    const resolvedCount = byStatus.RESOLVED + byStatus.CLOSED;
 
     return {
       totalTickets: tickets.length,
       unassignedCount,
       triageQueueCount,
+      inProgressCount,
+      resolvedCount,
       byStatus,
       byPriority,
       sla,
@@ -1247,6 +1579,32 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
         HIGH: { LOW: 'P3', MEDIUM: 'P2', HIGH: 'P1' },
       };
     return matrix[impact][urgency];
+  }
+
+  private buildSupervisorWhere(query: TicketQueryDto): Prisma.TicketWhereInput {
+    const where: Prisma.TicketWhereInput = {};
+    if (query.categoryId) where.categoryId = query.categoryId;
+    if (query.status) {
+      where.status = query.status as TicketStatus;
+    } else if (query.statusGroup) {
+      where.status = { in: SUPERVISOR_STATUS_GROUPS[query.statusGroup] };
+    }
+    if (query.priority) where.priority = query.priority as TicketPriority;
+    if (query.assigneeId === 'UNASSIGNED') {
+      where.assigneeId = null;
+    } else if (query.assigneeId) {
+      where.assigneeId = query.assigneeId;
+    }
+    if (query.search) {
+      where.OR = [
+        { code: { contains: query.search, mode: 'insensitive' } },
+        { title: { contains: query.search, mode: 'insensitive' } },
+        { description: { contains: query.search, mode: 'insensitive' } },
+        { requester: { fullName: { contains: query.search, mode: 'insensitive' } } },
+        { assignee: { fullName: { contains: query.search, mode: 'insensitive' } } },
+      ];
+    }
+    return where;
   }
 
   private accessScope(user: AuthenticatedUser): Prisma.TicketWhereInput {
@@ -1299,7 +1657,17 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private hasSlaSnapshot(sla: TicketSla | null): sla is TicketSla & PersistedSlaTarget {
-    return sla?.responseTargetMinutes != null && sla.resolutionTargetMinutes != null;
+    return (
+      sla !== null &&
+      sla.responseTargetMinutes != null &&
+      sla.responseTargetMinutes > 0 &&
+      sla.resolutionTargetMinutes != null &&
+      sla.resolutionTargetMinutes > 0 &&
+      sla.responseDueAt instanceof Date &&
+      !Number.isNaN(sla.responseDueAt.getTime()) &&
+      sla.resolutionDueAt instanceof Date &&
+      !Number.isNaN(sla.resolutionDueAt.getTime())
+    );
   }
 
   private requireSlaSnapshot(sla: TicketSla | null): PersistedSlaTarget {

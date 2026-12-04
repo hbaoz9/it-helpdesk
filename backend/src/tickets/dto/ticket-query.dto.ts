@@ -1,11 +1,27 @@
 import { BadRequestException } from '@nestjs/common';
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export type TicketStatusGroup = 'QUEUE' | 'IN_PROGRESS' | 'RESOLVED' | 'OPEN';
+export type TicketSlaFilter =
+  | 'MET'
+  | 'ON_TRACK'
+  | 'AT_RISK'
+  | 'BREACHED'
+  | 'COMPLETED_BREACHED'
+  | 'EXCLUDED'
+  | 'ATTENTION'
+  | 'UNKNOWN';
+
 export class TicketQueryDto {
-  scope?: 'requested' | 'assigned';
+  scope?: 'requested' | 'assigned' | 'supervisor';
   categoryId?: string;
   status?: string;
+  statusGroup?: TicketStatusGroup;
   priority?: string;
-  slaStatus?: 'MET' | 'ON_TRACK' | 'AT_RISK' | 'BREACHED' | 'EXCLUDED' | 'ATTENTION' | 'UNKNOWN';
+  assigneeId?: string;
+  slaStatus?: TicketSlaFilter;
   search?: string;
   page?: number;
   limit?: number;
@@ -23,7 +39,11 @@ export class TicketQueryDto {
     const dto = new TicketQueryDto();
 
     if (record.scope !== undefined) {
-      if (record.scope !== 'requested' && record.scope !== 'assigned') {
+      if (
+        record.scope !== 'requested' &&
+        record.scope !== 'assigned' &&
+        record.scope !== 'supervisor'
+      ) {
         throw new BadRequestException('Query parameter scope is invalid');
       }
       dto.scope = record.scope;
@@ -32,9 +52,7 @@ export class TicketQueryDto {
     if (record.categoryId !== undefined) {
       if (
         typeof record.categoryId !== 'string' ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-          record.categoryId.trim(),
-        )
+        !UUID_REGEX.test(record.categoryId.trim())
       ) {
         throw new BadRequestException(
           'Query parameter categoryId must be a UUID',
@@ -64,6 +82,25 @@ export class TicketQueryDto {
       dto.status = record.status.trim();
     }
 
+    if (record.statusGroup !== undefined) {
+      if (
+        typeof record.statusGroup !== 'string' ||
+        !['QUEUE', 'IN_PROGRESS', 'RESOLVED', 'OPEN'].includes(
+          record.statusGroup.trim(),
+        )
+      ) {
+        throw new BadRequestException(
+          'Query parameter statusGroup is invalid',
+        );
+      }
+      if (dto.scope !== 'supervisor') {
+        throw new BadRequestException(
+          'Query parameter statusGroup requires supervisor ticket scope',
+        );
+      }
+      dto.statusGroup = record.statusGroup.trim() as TicketStatusGroup;
+    }
+
     if (record.priority !== undefined) {
       if (
         typeof record.priority !== 'string' ||
@@ -76,23 +113,56 @@ export class TicketQueryDto {
       dto.priority = record.priority.trim();
     }
 
+    if (record.assigneeId !== undefined) {
+      if (typeof record.assigneeId !== 'string') {
+        throw new BadRequestException(
+          'Query parameter assigneeId must be a UUID or UNASSIGNED',
+        );
+      }
+      const trimmed = record.assigneeId.trim();
+      if (trimmed !== 'UNASSIGNED' && !UUID_REGEX.test(trimmed)) {
+        throw new BadRequestException(
+          'Query parameter assigneeId must be a UUID or UNASSIGNED',
+        );
+      }
+      if (dto.scope !== 'supervisor') {
+        throw new BadRequestException(
+          'Query parameter assigneeId requires supervisor ticket scope',
+        );
+      }
+      dto.assigneeId = trimmed;
+    }
+
     if (record.slaStatus !== undefined) {
       if (
         typeof record.slaStatus !== 'string' ||
-        !['MET', 'ON_TRACK', 'AT_RISK', 'BREACHED', 'EXCLUDED', 'ATTENTION', 'UNKNOWN'].includes(
-          record.slaStatus.trim(),
-        )
+        ![
+          'MET',
+          'ON_TRACK',
+          'AT_RISK',
+          'BREACHED',
+          'COMPLETED_BREACHED',
+          'EXCLUDED',
+          'ATTENTION',
+          'UNKNOWN',
+        ].includes(record.slaStatus.trim())
       ) {
         throw new BadRequestException(
           'Query parameter slaStatus is invalid',
         );
       }
-      if (dto.scope !== 'assigned') {
+      const trimmed = record.slaStatus.trim() as TicketSlaFilter;
+      if (dto.scope !== 'assigned' && dto.scope !== 'supervisor') {
         throw new BadRequestException(
-          'Query parameter slaStatus requires assigned ticket scope',
+          'Query parameter slaStatus requires assigned or supervisor ticket scope',
         );
       }
-      dto.slaStatus = record.slaStatus.trim() as TicketQueryDto['slaStatus'];
+      if (trimmed === 'COMPLETED_BREACHED' && dto.scope !== 'supervisor') {
+        throw new BadRequestException(
+          'Query parameter slaStatus COMPLETED_BREACHED requires supervisor ticket scope',
+        );
+      }
+      dto.slaStatus = trimmed;
     }
 
     if (record.search !== undefined) {
