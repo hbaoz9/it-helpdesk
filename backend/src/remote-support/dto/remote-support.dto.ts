@@ -22,9 +22,99 @@ const VALID_VERIFICATION_STATUSES: ReadonlyArray<DeviceVerificationStatus> = [
   'REVOKED',
 ];
 
-export type RemoteInputKind = 'LASER';
+export const REMOTE_KEY_NAMES = [
+  'A',
+  'B',
+  'C',
+  'D',
+  'E',
+  'F',
+  'G',
+  'H',
+  'I',
+  'J',
+  'K',
+  'L',
+  'M',
+  'N',
+  'O',
+  'P',
+  'Q',
+  'R',
+  'S',
+  'T',
+  'U',
+  'V',
+  'W',
+  'X',
+  'Y',
+  'Z',
+  '0',
+  '1',
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  'ENTER',
+  'TAB',
+  'ESC',
+  'SPACE',
+  'BACKSPACE',
+  'DELETE',
+  'INSERT',
+  'HOME',
+  'END',
+  'PAGEUP',
+  'PAGEDOWN',
+  'ARROWUP',
+  'ARROWDOWN',
+  'ARROWLEFT',
+  'ARROWRIGHT',
+  'F1',
+  'F2',
+  'F3',
+  'F4',
+  'F5',
+  'F6',
+  'F7',
+  'F8',
+  'F9',
+  'F10',
+  'F11',
+  'F12',
+] as const;
 
-const VALID_INPUT_KINDS: ReadonlyArray<RemoteInputKind> = ['LASER'];
+export type RemoteKeyName = (typeof REMOTE_KEY_NAMES)[number];
+export type RemoteInputKind =
+  | 'LASER'
+  | 'MOVE'
+  | 'CLICK'
+  | 'SCROLL'
+  | 'KEY_DOWN'
+  | 'KEY_UP'
+  | 'TYPE_TEXT';
+
+const VALID_INPUT_KINDS: ReadonlyArray<RemoteInputKind> = [
+  'LASER',
+  'MOVE',
+  'CLICK',
+  'SCROLL',
+  'KEY_DOWN',
+  'KEY_UP',
+  'TYPE_TEXT',
+];
+
+function containsControlCharacters(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 
 export class CreateDeviceDto {
   label!: string;
@@ -503,6 +593,7 @@ export class PushLiveFrameDto {
 
 export class UpdateLiveControlSettingsDto {
   streaming?: boolean;
+  remoteControlEnabled?: boolean;
 
   static validate(input: unknown): UpdateLiveControlSettingsDto {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -521,9 +612,28 @@ export class UpdateLiveControlSettingsDto {
       hasField = true;
     }
 
-    if ('remoteControlEnabled' in record || 'executeOnHostOs' in record) {
+    if (record.remoteControlEnabled !== undefined) {
+      if (typeof record.remoteControlEnabled !== 'boolean') {
+        throw new BadRequestException(
+          'remoteControlEnabled must be a boolean',
+        );
+      }
+      dto.remoteControlEnabled = record.remoteControlEnabled;
+      hasField = true;
+    }
+
+    if ('executeOnHostOs' in record) {
       throw new BadRequestException(
-        'OS control requires SmartDesk Remote Agent and is unavailable',
+        'executeOnHostOs is not a supported setting',
+      );
+    }
+
+    if (
+      dto.streaming === true &&
+      dto.remoteControlEnabled === true
+    ) {
+      throw new BadRequestException(
+        'Screen sharing and remote control must be granted separately',
       );
     }
 
@@ -541,6 +651,11 @@ export class SendRemoteInputDto {
   kind!: RemoteInputKind;
   xRatio?: number;
   yRatio?: number;
+  button?: 'LEFT' | 'RIGHT' | 'MIDDLE';
+  scrollX?: number;
+  scrollY?: number;
+  key?: RemoteKeyName;
+  text?: string;
 
   static validate(input: unknown): SendRemoteInputDto {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -559,31 +674,101 @@ export class SendRemoteInputDto {
 
     const dto = new SendRemoteInputDto();
     dto.kind = record.kind as RemoteInputKind;
-
-    if (record.xRatio !== undefined && record.xRatio !== null) {
-      const x = Number(record.xRatio);
-      if (!Number.isFinite(x) || x < 0 || x > 1) {
-        throw new BadRequestException('xRatio must be between 0 and 1');
+    const allowedFields = new Set<string>(['kind']);
+    const setPosition = () => {
+      for (const field of ['xRatio', 'yRatio'] as const) {
+        const value = Number(record[field]);
+        if (
+          record[field] === undefined ||
+          record[field] === null ||
+          !Number.isFinite(value) ||
+          value < 0 ||
+          value > 1
+        ) {
+          throw new BadRequestException(`${field} must be between 0 and 1`);
+        }
+        dto[field] = value;
+        allowedFields.add(field);
       }
-      dto.xRatio = x;
+    };
+
+    switch (dto.kind) {
+      case 'LASER':
+      case 'MOVE':
+        setPosition();
+        break;
+      case 'CLICK':
+        setPosition();
+        if (
+          record.button !== 'LEFT' &&
+          record.button !== 'RIGHT' &&
+          record.button !== 'MIDDLE'
+        ) {
+          throw new BadRequestException(
+            'button must be LEFT, RIGHT, or MIDDLE',
+          );
+        }
+        dto.button = record.button;
+        allowedFields.add('button');
+        break;
+      case 'SCROLL': {
+        setPosition();
+        for (const field of ['scrollX', 'scrollY'] as const) {
+          const value = Number(record[field]);
+          if (
+            !Number.isInteger(value) ||
+            Math.abs(value) > 100 ||
+            (field === 'scrollX' && record.scrollX === undefined) ||
+            (field === 'scrollY' && record.scrollY === undefined)
+          ) {
+            throw new BadRequestException(
+              `${field} must be an integer between -100 and 100`,
+            );
+          }
+          dto[field] = value;
+          allowedFields.add(field);
+        }
+        if (dto.scrollX === 0 && dto.scrollY === 0) {
+          throw new BadRequestException(
+            'At least one scroll amount must be non-zero',
+          );
+        }
+        break;
+      }
+      case 'KEY_DOWN':
+      case 'KEY_UP':
+        if (
+          typeof record.key !== 'string' ||
+          !REMOTE_KEY_NAMES.includes(record.key as RemoteKeyName)
+        ) {
+          throw new BadRequestException('key is not in the allowed key list');
+        }
+        dto.key = record.key as RemoteKeyName;
+        allowedFields.add('key');
+        break;
+      case 'TYPE_TEXT':
+        if (
+          typeof record.text !== 'string' ||
+          record.text.length < 1 ||
+          record.text.length > 256 ||
+          containsControlCharacters(record.text)
+        ) {
+          throw new BadRequestException(
+            'text must contain 1 to 256 printable characters',
+          );
+        }
+        dto.text = record.text;
+        allowedFields.add('text');
+        break;
     }
 
-    if (record.yRatio !== undefined && record.yRatio !== null) {
-      const y = Number(record.yRatio);
-      if (!Number.isFinite(y) || y < 0 || y > 1) {
-        throw new BadRequestException('yRatio must be between 0 and 1');
-      }
-      dto.yRatio = y;
-    }
-
-    if ('key' in record || 'text' in record) {
+    const unexpectedField = Object.keys(record).find(
+      (field) => !allowedFields.has(field),
+    );
+    if (unexpectedField) {
       throw new BadRequestException(
-        'Keyboard input requires SmartDesk Remote Agent',
+        `${unexpectedField} is not valid for ${dto.kind}`,
       );
-    }
-
-    if (dto.xRatio === undefined || dto.yRatio === undefined) {
-      throw new BadRequestException('Laser pointer requires xRatio and yRatio');
     }
 
     return dto;

@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { MouseEvent } from 'react';
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent,
+  WheelEvent,
+} from 'react';
 import {
   AimOutlined,
   CompressOutlined,
@@ -8,7 +12,7 @@ import {
   StopOutlined,
   WifiOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Space, Tag, Typography, message } from 'antd';
+import { Alert, Button, Input, Space, Tag, Typography, message } from 'antd';
 import {
   exchangeWebRtcSignal,
   getLiveSessionState,
@@ -19,8 +23,13 @@ import {
 import { ApiError } from '../../shared/api/client';
 import type {
   LiveSessionStateRecord,
+  RemoteInputKey,
   RemoteInputKind,
 } from '../../shared/api/types';
+import {
+  getRemotePointerPosition,
+  remoteKeyFromCode,
+} from './remoteConsoleInput';
 
 interface WebLiveRemoteConsoleProps {
   sessionId: string;
@@ -64,11 +73,13 @@ export default function WebLiveRemoteConsole({
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
+  const [textToType, setTextToType] = useState('');
   const consoleRef = useRef<HTMLDivElement | null>(null);
 
   // Media & WebRTC refs
   const localCaptureVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteP2pVideoRef = useRef<HTMLVideoElement | null>(null);
+  const fallbackImageRef = useRef<HTMLImageElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const captureTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -83,8 +94,15 @@ export default function WebLiveRemoteConsole({
   const syncInFlightRef = useRef<boolean>(false);
   const pollFailuresRef = useRef(0);
   const lastRenegotiateAtRef = useRef<number>(0);
+  const heldRemoteKeysRef = useRef(new Set<RemoteInputKey>());
 
   const [messageApi, contextHolder] = message.useMessage();
+
+  useEffect(() => {
+    if (mode === 'technician' && !live?.remoteControlEnabled) {
+      heldRemoteKeysRef.current.clear();
+    }
+  }, [live?.remoteControlEnabled, mode]);
 
   useEffect(() => {
     const syncFullscreen = () =>
@@ -741,33 +759,130 @@ export default function WebLiveRemoteConsole({
     );
   }
 
-  function pointerPosition(event: MouseEvent<HTMLDivElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
-    return {
-      xRatio: Math.max(
-        0,
-        Math.min(1, (event.clientX - rect.left) / rect.width),
-      ),
-      yRatio: Math.max(
-        0,
-        Math.min(1, (event.clientY - rect.top) / rect.height),
-      ),
-    };
+  function pointerPosition(event: {
+    clientX: number;
+    clientY: number;
+  }) {
+    const video = remoteP2pVideoRef.current;
+    const image = fallbackImageRef.current;
+    const media =
+      p2pVideoReady && video?.videoWidth
+        ? video
+        : image?.naturalWidth
+          ? image
+          : null;
+    if (!media) return null;
+
+    const rect = media.getBoundingClientRect();
+    const mediaWidth =
+      media instanceof HTMLVideoElement ? media.videoWidth : media.naturalWidth;
+    const mediaHeight =
+      media instanceof HTMLVideoElement
+        ? media.videoHeight
+        : media.naturalHeight;
+    if (!rect.width || !rect.height || !mediaWidth || !mediaHeight) return null;
+
+    return getRemotePointerPosition(
+      rect,
+      { width: mediaWidth, height: mediaHeight },
+      { x: event.clientX, y: event.clientY },
+    );
   }
 
   function handlePointer(event: MouseEvent<HTMLDivElement>, immediate = false) {
     if (mode !== 'technician' || !live?.streaming) return;
     const now = Date.now();
+    const throttleMs = live.remoteControlEnabled
+      ? 40
+      : dataChannelReady
+        ? 40
+        : 200;
     if (
       !immediate &&
-      now - lastHoverSentRef.current < (dataChannelReady ? 40 : 200)
+      now - lastHoverSentRef.current < throttleMs
     )
       return;
     const position = pointerPosition(event);
     if (!position) return;
     lastHoverSentRef.current = now;
+    if (live.remoteControlEnabled) {
+      void sendRemoteInput(sessionId, { kind: 'MOVE', ...position }).catch(
+        () => setConnectionError('Không gửi được lệnh di chuyển chuột.'),
+      );
+      return;
+    }
     sendLaser(position.xRatio, position.yRatio);
+  }
+
+  function handleRemoteClick(event: MouseEvent<HTMLDivElement>) {
+    if (mode !== 'technician' || !live?.streaming) return;
+    if (!live.remoteControlEnabled) {
+      handlePointer(event, true);
+      return;
+    }
+    const position = pointerPosition(event);
+    if (!position) return;
+    const buttonByCode = ['LEFT', 'MIDDLE', 'RIGHT'] as const;
+    const button = buttonByCode[event.button];
+    if (!button) return;
+    event.preventDefault();
+    void sendRemoteInput(sessionId, {
+      kind: 'CLICK',
+      ...position,
+      button,
+    }).catch(() => setConnectionError('Không gửi được lệnh bấm chuột.'));
+  }
+
+  function handleRemoteScroll(event: WheelEvent<HTMLDivElement>) {
+    if (mode !== 'technician' || !live?.remoteControlEnabled) return;
+    const scrollX = Math.max(-100, Math.min(100, Math.round(event.deltaX / 40)));
+    const scrollY = Math.max(-100, Math.min(100, Math.round(event.deltaY / 40)));
+    if (scrollX === 0 && scrollY === 0) return;
+    const position = pointerPosition(event);
+    if (!position) return;
+    event.preventDefault();
+    void sendRemoteInput(sessionId, {
+      kind: 'SCROLL',
+      ...position,
+      scrollX,
+      scrollY,
+    }).catch(() => setConnectionError('Không gửi được lệnh cuộn.'));
+  }
+
+  function handleRemoteKey(
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    kind: 'KEY_DOWN' | 'KEY_UP',
+  ) {
+    if (mode !== 'technician' || !live?.remoteControlEnabled) return;
+    const key = remoteKeyFromCode(event.code);
+    if (!key || (kind === 'KEY_DOWN' && event.repeat)) return;
+    event.preventDefault();
+    if (kind === 'KEY_DOWN') heldRemoteKeysRef.current.add(key);
+    else heldRemoteKeysRef.current.delete(key);
+    void sendRemoteInput(sessionId, { kind, key }).catch(() =>
+      setConnectionError('Không gửi được lệnh bàn phím.'),
+    );
+  }
+
+  function releaseHeldRemoteKeys() {
+    const keys = [...heldRemoteKeysRef.current];
+    heldRemoteKeysRef.current.clear();
+    for (const key of keys) {
+      void sendRemoteInput(sessionId, { kind: 'KEY_UP', key }).catch(() =>
+        setConnectionError('Không gửi được lệnh nhả phím.'),
+      );
+    }
+  }
+
+  async function sendTextToRemoteMachine() {
+    const text = textToType;
+    if (!text || !live?.remoteControlEnabled) return;
+    try {
+      await sendRemoteInput(sessionId, { kind: 'TYPE_TEXT', text });
+      setTextToType('');
+    } catch {
+      messageApi.error('Không gửi được nội dung tới máy người yêu cầu.');
+    }
   }
 
   async function toggleFullscreen() {
@@ -837,16 +952,15 @@ export default function WebLiveRemoteConsole({
               </Button>
             ))}
           {mode === 'technician' && hasImage && (
-            <Tag icon={<AimOutlined />} color="blue">
-              Di chuyển chuột để chỉ dẫn
+            <Tag
+              icon={<AimOutlined />}
+              color={live?.remoteControlEnabled ? 'green' : 'blue'}
+            >
+              {live?.remoteControlEnabled
+                ? 'Đã được Requester cho phép điều khiển'
+                : 'Chỉ xem · di chuyển chuột để chỉ dẫn'}
             </Tag>
           )}
-          <Button
-            disabled
-            title="Chưa hỗ trợ điều khiển trực tiếp – cần SmartDesk Remote Agent"
-          >
-            Điều khiển
-          </Button>
           <Button
             icon={expanded ? <CompressOutlined /> : <ExpandOutlined />}
             onClick={() => void toggleFullscreen()}
@@ -890,8 +1004,21 @@ export default function WebLiveRemoteConsole({
         />
       )}
       <div
-        onClick={(event) => handlePointer(event, true)}
+        tabIndex={mode === 'technician' && live?.remoteControlEnabled ? 0 : -1}
         onMouseMove={(event) => handlePointer(event)}
+        onMouseDown={(event) => {
+          if (mode === 'technician' && live?.remoteControlEnabled) {
+            event.currentTarget.focus();
+          }
+          handleRemoteClick(event);
+        }}
+        onContextMenu={(event) => {
+          if (live?.remoteControlEnabled) event.preventDefault();
+        }}
+        onWheel={handleRemoteScroll}
+        onKeyDown={(event) => handleRemoteKey(event, 'KEY_DOWN')}
+        onKeyUp={(event) => handleRemoteKey(event, 'KEY_UP')}
+        onBlur={releaseHeldRemoteKeys}
         style={{
           position: 'relative',
           display: 'flex',
@@ -952,6 +1079,7 @@ export default function WebLiveRemoteConsole({
         />
         {!sharingLocalScreen && !p2pVideoReady && live?.frameDataUrl && (
           <img
+            ref={fallbackImageRef}
             src={live.frameDataUrl}
             alt="Màn hình người yêu cầu"
             style={{
@@ -991,12 +1119,35 @@ export default function WebLiveRemoteConsole({
           />
         )}
       </div>
+      {mode === 'technician' && hasImage && (
+        <Space.Compact style={{ width: '100%', marginTop: 12 }}>
+          <Input
+            maxLength={256}
+            value={textToType}
+            onChange={(event) => setTextToType(event.target.value)}
+            onPressEnter={() => void sendTextToRemoteMachine()}
+            placeholder={
+              live?.remoteControlEnabled
+                ? 'Nhập nội dung để gõ trên máy người yêu cầu'
+                : 'Requester cần bật quyền điều khiển trong Remote Agent'
+            }
+            disabled={!live?.remoteControlEnabled}
+          />
+          <Button
+            type="primary"
+            disabled={!live?.remoteControlEnabled || !textToType}
+            onClick={() => void sendTextToRemoteMachine()}
+          >
+            Gửi nội dung
+          </Button>
+        </Space.Compact>
+      )}
       <Typography.Text
         style={{ display: 'block', color: '#94a3b8', marginTop: 12 }}
       >
         {mode === 'requester'
-          ? 'Bạn có thể dừng chia sẻ màn hình bất kỳ lúc nào. Chấp thuận phiên không tự động cấp quyền chia sẻ.'
-          : 'Chỉ xem màn hình và dùng Laser Pointer. Chưa hỗ trợ điều khiển trực tiếp – cần SmartDesk Remote Agent.'}
+          ? 'Bạn có thể dừng chia sẻ màn hình bất kỳ lúc nào. Chấp thuận phiên không tự động cấp quyền chia sẻ hoặc điều khiển máy.'
+          : 'Điều khiển chuột/bàn phím chỉ hoạt động khi Requester đã bật quyền trong SmartDesk Remote Agent. Tắt quyền tại Agent sẽ khóa lệnh ngay.'}
       </Typography.Text>
       {showDiagnostics && (
         <Alert

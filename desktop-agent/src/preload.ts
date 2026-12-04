@@ -1,0 +1,50 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type {
+  AgentBridge,
+  AgentSnapshot,
+  WebRtcSignalPayload,
+} from './shared/contracts.js';
+
+const bridge: AgentBridge = {
+  login: (input) => ipcRenderer.invoke('agent:login', input),
+  logout: () => ipcRenderer.invoke('agent:logout'),
+  refresh: () => ipcRenderer.invoke('agent:refresh'),
+  selectDevice: (deviceId) =>
+    ipcRenderer.invoke('agent:select-device', deviceId),
+  approveSession: (sessionId) =>
+    ipcRenderer.invoke('agent:approve-session', sessionId),
+  rejectSession: (sessionId) =>
+    ipcRenderer.invoke('agent:reject-session', sessionId),
+  listDisplays: () => ipcRenderer.invoke('agent:list-displays'),
+  prepareScreenShare: (sourceId, width, height) =>
+    ipcRenderer.invoke('agent:prepare-screen-share', {
+      sourceId,
+      width,
+      height,
+    }),
+  confirmScreenShare: () =>
+    ipcRenderer.invoke('agent:confirm-screen-share'),
+  stopScreenShare: () => ipcRenderer.invoke('agent:stop-screen-share'),
+  setRemoteControl: (enabled) =>
+    ipcRenderer.invoke('agent:set-remote-control', enabled),
+  cancelSession: () => ipcRenderer.invoke('agent:cancel-session'),
+  exchangeSignal: (sessionId, payload: WebRtcSignalPayload) =>
+    ipcRenderer.invoke('agent:exchange-signal', { sessionId, payload }),
+  pushFrame: (sessionId, payload) =>
+    ipcRenderer.invoke('agent:push-frame', { sessionId, ...payload }),
+  onState: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: AgentSnapshot) =>
+      listener(state);
+    ipcRenderer.on('agent:state', handler);
+    return () => ipcRenderer.removeListener('agent:state', handler);
+  },
+  onEmergencyStop: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, reason: string) =>
+      listener(reason);
+    ipcRenderer.on('agent:emergency-stop', handler);
+    return () =>
+      ipcRenderer.removeListener('agent:emergency-stop', handler);
+  },
+};
+
+contextBridge.exposeInMainWorld('smartDeskAgent', bridge);

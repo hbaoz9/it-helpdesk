@@ -4,6 +4,7 @@ import type {
   LiveSessionStateRecord,
   NotificationRecord,
   RemoteInputEventRecord,
+  RemoteInputKey,
   RemoteInputKind,
   RemoteSupportSessionRecord,
   RemoteSupportConfig,
@@ -250,6 +251,7 @@ export async function updateLiveControlSettings(
   sessionId: string,
   payload: {
     streaming?: boolean;
+    remoteControlEnabled?: boolean;
   },
 ): Promise<LiveSessionStateRecord> {
   const result = await apiRequest<{ live: LiveSessionStateRecord }>(
@@ -281,6 +283,11 @@ export async function sendRemoteInput(
     kind: RemoteInputKind;
     xRatio?: number;
     yRatio?: number;
+    button?: 'LEFT' | 'RIGHT' | 'MIDDLE';
+    scrollX?: number;
+    scrollY?: number;
+    key?: RemoteInputKey;
+    text?: string;
   },
 ): Promise<{ event: RemoteInputEventRecord }> {
   return apiRequest<{ event: RemoteInputEventRecord }>(

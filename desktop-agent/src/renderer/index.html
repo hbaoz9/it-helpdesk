@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' stun: turn:"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SmartDesk Remote Agent</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div class="brand-mark" aria-hidden="true">SD</div>
+        <div class="brand-copy">
+          <strong>SmartDesk</strong>
+          <span>Remote Agent</span>
+        </div>
+        <span class="security-pill">Chia sẻ theo sự đồng ý</span>
+      </header>
+
+      <section id="login-view" class="login-card">
+        <div class="eyebrow">ỨNG DỤNG HỖ TRỢ TỪ XA</div>
+        <h1>Đăng nhập tài khoản SmartDesk</h1>
+        <p class="muted">
+          Agent chỉ dùng tài khoản Requester và chỉ hiển thị yêu cầu đúng thiết
+          bị đã được xác minh.
+        </p>
+        <form id="login-form">
+          <label for="api-url">Địa chỉ Backend</label>
+          <input
+            id="api-url"
+            name="api-url"
+            type="url"
+            value="http://localhost:3000/api/v1"
+            autocomplete="url"
+            required
+          />
+          <label for="email">Email SmartDesk</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autocomplete="username"
+            required
+          />
+          <label for="password">Mật khẩu</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+          <button
+            id="login-button"
+            class="button button-primary full-width"
+            type="submit"
+          >
+            Đăng nhập
+          </button>
+        </form>
+        <div id="login-error" class="error-message" role="alert" hidden></div>
+        <p class="small muted">
+          Mật khẩu không được lưu vào máy. Phiên đăng nhập chỉ giữ trong bộ nhớ
+          riêng của ứng dụng.
+        </p>
+      </section>
+
+      <section id="agent-view" class="agent-view" hidden>
+        <div class="account-row">
+          <div>
+            <div class="eyebrow">ĐANG ĐĂNG NHẬP</div>
+            <strong id="account-name"></strong>
+            <span id="account-email" class="muted block"></span>
+          </div>
+          <div class="account-actions">
+            <button id="refresh-button" class="button button-secondary">
+              Làm mới
+            </button>
+            <button id="logout-button" class="button button-quiet">
+              Đăng xuất
+            </button>
+          </div>
+        </div>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <div class="eyebrow">THIẾT BỊ</div>
+              <h2>Chọn đúng máy tính</h2>
+            </div>
+            <span id="device-status" class="status-chip">Chưa chọn máy</span>
+          </div>
+          <label for="device-select">Thiết bị đã xác minh</label>
+          <select id="device-select"></select>
+          <p class="small muted">
+            Chỉ thiết bị đang hoạt động và có trạng thái VERIFIED mới nhận yêu
+            cầu hỗ trợ.
+          </p>
+        </section>
+
+        <div class="section-title">
+          <div>
+            <div class="eyebrow">YÊU CẦU HỖ TRỢ</div>
+            <h2>Chờ bạn chấp thuận</h2>
+          </div>
+          <span id="pending-count" class="count-badge">0</span>
+        </div>
+        <div id="pending-list" class="stack"></div>
+        <div id="pending-empty" class="empty-state">
+          Chưa có yêu cầu nào cho thiết bị đang chọn.
+        </div>
+
+        <section id="active-panel" class="panel active-panel" hidden>
+          <div class="panel-heading">
+            <div>
+              <div class="eyebrow">PHIÊN HỖ TRỢ</div>
+              <h2 id="active-title">Chưa có phiên</h2>
+            </div>
+            <span id="session-status" class="status-chip">Đang chờ</span>
+          </div>
+          <p id="active-details" class="muted"></p>
+
+          <div id="consent-notice" class="consent-notice">
+            <strong>Ba lựa chọn riêng</strong>
+            <span>
+              Chấp thuận phiên không tự bật chia sẻ màn hình. Chia sẻ màn hình
+              cũng không tự bật điều khiển chuột/bàn phím.
+            </span>
+          </div>
+
+          <section id="display-picker" class="display-picker" hidden>
+            <label for="display-select">Chọn màn hình muốn chia sẻ</label>
+            <select id="display-select"></select>
+            <button id="start-share-button" class="button button-primary">
+              Bắt đầu chia sẻ màn hình
+            </button>
+          </section>
+
+          <div class="share-row">
+            <div>
+              <strong id="share-label">Chưa chia sẻ màn hình</strong>
+              <span id="share-description" class="muted block">
+                Chỉ bắt đầu sau khi bạn bấm chia sẻ.
+              </span>
+            </div>
+            <button id="share-button" class="button button-primary">
+              Chọn màn hình
+            </button>
+          </div>
+
+          <div class="control-row">
+            <div>
+              <strong>Điều khiển chuột và bàn phím</strong>
+              <span id="control-description" class="muted block">
+                Tắt mặc định. Chỉ bật khi bạn chủ động cho phép.
+              </span>
+            </div>
+            <button id="control-button" class="button button-danger" disabled>
+              Đang tắt
+            </button>
+          </div>
+
+          <video id="local-preview" autoplay muted playsinline></video>
+          <video id="remote-preview" autoplay muted playsinline hidden></video>
+          <div id="media-status" class="small muted">
+            Chưa chia sẻ màn hình.
+          </div>
+          <canvas id="fallback-canvas" hidden></canvas>
+
+          <div class="end-row">
+            <span class="small muted">
+              Có thể dừng chia sẻ hoặc tắt điều khiển bất cứ lúc nào.
+            </span>
+            <button id="end-session-button" class="button button-quiet-danger">
+              Kết thúc phiên
+            </button>
+          </div>
+        </section>
+
+        <div id="error-message" class="error-message" role="alert" hidden></div>
+      </section>
+
+      <footer class="footer-note">
+        Màn hình, chuột và bàn phím chỉ được chia sẻ sau khi bạn tự bật từng
+        quyền.
+      </footer>
+    </main>
+    <script type="module" src="./renderer.ts"></script>
+  </body>
+</html>
