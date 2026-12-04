@@ -1,4 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import {
+  UnauthorizedException,
+  type ExecutionContext,
+  type INestApplication,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import type { AuthenticatedRequest, AuthenticatedUser } from '../src/auth/auth.types.js';
+import { AuthGuard } from '../src/auth/auth.guard.js';
+import { RolesGuard } from '../src/auth/roles.guard.js';
 import { CategoriesService } from '../src/categories/categories.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { CreateTicketDto } from '../src/tickets/dto/create-ticket.dto.js';
@@ -9,6 +20,7 @@ import {
 } from '../src/tickets/dto/supervisor-ticket.dto.js';
 import { TicketQueryDto } from '../src/tickets/dto/ticket-query.dto.js';
 import { TicketTextActionDto } from '../src/tickets/dto/ticket-text-action.dto.js';
+import { TicketsController } from '../src/tickets/tickets.controller.js';
 import { TicketsService } from '../src/tickets/tickets.service.js';
 
 describe('SUP-06 Supervisor Dispatch, Technician Visibility, Audit, Notifications & SLA (e2e)', () => {
@@ -22,8 +34,11 @@ describe('SUP-06 Supervisor Dispatch, Technician Visibility, Audit, Notification
     const tag = randomUUID();
     const createdUserIds: string[] = [];
     let categoryId: string | null = null;
+    let assetCategoryId: string | null = null;
+    let assetId: string | null = null;
     let ticketId: string | null = null;
     let createdP3Policy = false;
+    let apiApp: INestApplication | null = null;
 
     try {
       // Ensure roles and P3 SLA policy exist
@@ -79,14 +94,60 @@ describe('SUP-06 Supervisor Dispatch, Technician Visibility, Audit, Notification
       };
 
       const requester = await makeUser('sup06-req', 'REQUESTER');
+      const otherRequester = await makeUser('sup06-other-req', 'REQUESTER');
       const supervisor = await makeUser('sup06-sup', 'SUPERVISOR');
       const tech1 = await makeUser('sup06-tech1', 'TECHNICIAN');
       const tech2 = await makeUser('sup06-tech2', 'TECHNICIAN');
+      const usersById = new Map<string, AuthenticatedUser>(
+        [requester, otherRequester, supervisor, tech1, tech2].map((user) => [
+          user.id,
+          user,
+        ]),
+      );
+
+      const testModule = await Test.createTestingModule({
+        controllers: [TicketsController],
+        providers: [
+          CategoriesService,
+          RolesGuard,
+          TicketsService,
+          { provide: PrismaService, useValue: prisma },
+          { provide: Reflector, useValue: new Reflector() },
+        ],
+      })
+        .overrideGuard(AuthGuard)
+        .useValue({
+          canActivate(context: ExecutionContext) {
+            const req =
+              context.switchToHttp().getRequest<AuthenticatedRequest>();
+            const id = req.headers['x-test-user'];
+            const user = typeof id === 'string' ? usersById.get(id) : undefined;
+            if (!user) throw new UnauthorizedException();
+            req.user = user;
+            return true;
+          },
+        })
+        .compile();
+      apiApp = testModule.createNestApplication();
+      await apiApp.init();
 
       const category = await prisma.category.create({
         data: { name: `SUP06 QA ${tag}`, active: true },
       });
       categoryId = category.id;
+      const assetCategory = await prisma.assetCategory.create({
+        data: { name: `SUP06 Asset QA ${tag}` },
+      });
+      assetCategoryId = assetCategory.id;
+      const asset = await prisma.asset.create({
+        data: {
+          assetTag: `SUP06-${tag}`,
+          name: `SUP06 Test Asset ${tag}`,
+          categoryId: assetCategory.id,
+          sharedReportable: true,
+        },
+      });
+      assetId = asset.id;
 
       const beforeDashboard = await ticketsService.getSupervisorDashboard(supervisor);
 
@@ -97,6 +158,7 @@ describe('SUP-06 Supervisor Dispatch, Technician Visibility, Audit, Notification
           title: `SUP-06 VPN E2E ${tag}`,
           description: 'Cannot connect to office VPN from laptop',
           categoryId: category.id,
+          assetId: asset.id,
           impact: 'MEDIUM',
           urgency: 'MEDIUM',
         }),
@@ -104,6 +166,65 @@ describe('SUP-06 Supervisor Dispatch, Technician Visibility, Audit, Notification
       ticketId = created.id;
       expect(created.status).toBe('NEW');
       expect(created.priority).toBe('P3');
+      expect(created.assetId).toBe(asset.id);
+
+      const requesterPage = await ticketsService.findAll(
+        requester,
+        TicketQueryDto.validate({
+          scope: 'requested',
+          categoryId: category.id,
+          page: '1',
+          limit: '1',
+        }),
+      );
+      expect(requesterPage.map((ticket) => ticket.id)).toEqual([created.id]);
+      await expect(
+        ticketsService.findAll(
+          requester,
+          TicketQueryDto.validate({
+            scope: 'requested',
+            categoryId: category.id,
+            page: '2',
+            limit: '1',
+          }),
+        ),
+      ).resolves.toEqual([]);
+      await expect(
+        ticketsService.findAll(
+          otherRequester,
+          TicketQueryDto.validate({ scope: 'requested', categoryId: category.id }),
+        ),
+      ).resolves.toEqual([]);
+
+      const requesterDetail = await ticketsService.findById(
+        requester,
+        created.id,
+        'requested',
+      );
+      expect(requesterDetail.asset).toMatchObject({
+        id: asset.id,
+        assetTag: asset.assetTag,
+        category: { id: assetCategory.id, name: assetCategory.name },
+      });
+
+      const requesterApiResponse = await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets')
+        .set('x-test-user', requester.id)
+        .query({ scope: 'requested', limit: 5 })
+        .expect(200);
+      expect(requesterApiResponse.body.map((ticket: { id: string }) => ticket.id))
+        .toEqual([created.id]);
+      await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets')
+        .set('x-test-user', otherRequester.id)
+        .query({ scope: 'requested', limit: 5 })
+        .expect(200)
+        .expect([]);
+      await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets')
+        .set('x-test-user', tech1.id)
+        .query({ scope: 'requested', limit: 5 })
+        .expect(403);
 
       const afterCreateDashboard =
         await ticketsService.getSupervisorDashboard(supervisor);
@@ -129,6 +250,41 @@ describe('SUP-06 Supervisor Dispatch, Technician Visibility, Audit, Notification
       );
       expect(unassignedMatches.map((t) => t.id)).toEqual([created.id]);
       expect(unassignedMatches[0]?.sla?.overallStatus).toBe('ON_TRACK');
+      const dispatcherPage = await ticketsService.findAll(
+        supervisor,
+        TicketQueryDto.validate({
+          scope: 'supervisor',
+          categoryId: category.id,
+          page: '1',
+          limit: '1',
+        }),
+      );
+      expect(dispatcherPage.map((ticket) => ticket.id)).toEqual([created.id]);
+      await expect(
+        ticketsService.findAll(
+          supervisor,
+          TicketQueryDto.validate({
+            scope: 'supervisor',
+            categoryId: category.id,
+            page: '2',
+            limit: '1',
+          }),
+        ),
+      ).resolves.toEqual([]);
+      const dispatcherApiResponse = await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets')
+        .set('x-test-user', supervisor.id)
+        .query({ scope: 'supervisor', limit: 100 })
+        .expect(200);
+      expect(
+        dispatcherApiResponse.body.some(
+          (ticket: { id: string }) => ticket.id === created.id,
+        ),
+      ).toBe(true);
+      await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets/supervisor/technicians')
+        .set('x-test-user', supervisor.id)
+        .expect(200);
 
       // 3. Supervisor triages NEW -> TRIAGED
       const triaged = await ticketsService.triageTicket(
@@ -162,6 +318,28 @@ describe('SUP-06 Supervisor Dispatch, Technician Visibility, Audit, Notification
         TicketQueryDto.validate({ scope: 'assigned', categoryId: category.id }),
       );
       expect(tech1Tickets.map((t) => t.id)).toEqual([created.id]);
+      const technicianApiResponse = await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets')
+        .set('x-test-user', tech1.id)
+        .query({ scope: 'assigned', limit: 100 })
+        .expect(200);
+      expect(technicianApiResponse.body.map((ticket: { id: string }) => ticket.id))
+        .toContain(created.id);
+      await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets/technician/summary')
+        .set('x-test-user', tech1.id)
+        .expect(200);
+      await expect(
+        ticketsService.findAll(
+          tech1,
+          TicketQueryDto.validate({
+            scope: 'assigned',
+            categoryId: category.id,
+            page: '2',
+            limit: '1',
+          }),
+        ),
+      ).resolves.toEqual([]);
 
       // Verify Dashboard reflects assignment accurately
       const afterAssignDashboard =
@@ -271,12 +449,21 @@ describe('SUP-06 Supervisor Dispatch, Technician Visibility, Audit, Notification
       expect(finalDashboard.sla.breached).toBe(beforeDashboard.sla.breached);
       expect(finalDashboard.sla.met).toBe(beforeDashboard.sla.met + 1);
     } finally {
+      if (apiApp) {
+        await apiApp.close();
+      }
       if (ticketId) {
         await prisma.notification.deleteMany({ where: { ticketId } });
         await prisma.auditLog.deleteMany({ where: { ticketId } });
         await prisma.ticketActivity.deleteMany({ where: { ticketId } });
         await prisma.ticketSla.deleteMany({ where: { ticketId } });
         await prisma.ticket.deleteMany({ where: { id: ticketId } });
+      }
+      if (assetId) {
+        await prisma.asset.deleteMany({ where: { id: assetId } });
+      }
+      if (assetCategoryId) {
+        await prisma.assetCategory.deleteMany({ where: { id: assetCategoryId } });
       }
       if (categoryId) {
         await prisma.category.deleteMany({ where: { id: categoryId } });

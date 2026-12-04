@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   AssetQueryDto,
@@ -81,6 +82,173 @@ describe('AssetsService', () => {
     await expect(
       service.findAll(requester, AssetQueryDto.validate({})),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('searches and paginates asset inventory using supported filters', async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const count = vi.fn().mockResolvedValue(0);
+    const service = new AssetsService({
+      asset: { findMany, count },
+    } as unknown as PrismaService);
+    const query = AssetQueryDto.validate({
+      search: 'lap-1',
+      categoryId: '10000000-0000-4000-8000-000000000002',
+      status: 'AVAILABLE',
+      page: 2,
+      limit: 10,
+    });
+
+    await service.findAll({ ...requester, roles: ['TECHNICIAN'] }, query);
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          deletedAt: null,
+          categoryId: query.categoryId,
+          status: 'AVAILABLE',
+          OR: expect.arrayContaining([
+            { assetTag: { contains: 'lap-1', mode: 'insensitive' } },
+            { name: { contains: 'lap-1', mode: 'insensitive' } },
+            { serialNumber: { contains: 'lap-1', mode: 'insensitive' } },
+            { model: { contains: 'lap-1', mode: 'insensitive' } },
+          ]),
+        }),
+        skip: 10,
+        take: 10,
+      }),
+    );
+    expect(count).toHaveBeenCalledOnce();
+  });
+
+  it('creates assets and records creation history transactionally', async () => {
+    const admin: AuthenticatedUser = { ...requester, roles: ['ADMIN'] };
+    const createdAsset = {
+      id: '10000000-0000-4000-8000-000000000002',
+      assetTag: 'LAP-001',
+      name: 'Laptop',
+    };
+    const tx = {
+      asset: { create: vi.fn().mockResolvedValue(createdAsset) },
+      assetHistory: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const prisma = {
+      assetCategory: { findFirst: vi.fn().mockResolvedValue({ id: 'category-id' }) },
+      $transaction: vi.fn(async (callback) => callback(tx)),
+    };
+    const service = new AssetsService(prisma as unknown as PrismaService);
+
+    await service.create(
+      admin,
+      CreateAssetDto.validate({
+        assetTag: 'LAP-001',
+        name: 'Laptop',
+        categoryId: '10000000-0000-4000-8000-000000000001',
+      }),
+    );
+
+    expect(tx.asset.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ assetTag: 'LAP-001', name: 'Laptop' }),
+      }),
+    );
+    expect(tx.assetHistory.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          assetId: createdAsset.id,
+          actorId: admin.id,
+          action: 'CREATED',
+        }),
+      }),
+    );
+  });
+
+  it('updates assets and records the changed fields transactionally', async () => {
+    const admin: AuthenticatedUser = { ...requester, roles: ['ADMIN'] };
+    const assetId = '10000000-0000-4000-8000-000000000002';
+    const tx = {
+      asset: { update: vi.fn().mockResolvedValue({ id: assetId, name: 'Updated laptop' }) },
+      assetHistory: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const service = new AssetsService({
+      asset: {
+        findFirst: vi.fn().mockResolvedValue({ id: assetId, status: 'AVAILABLE' }),
+      },
+      $transaction: vi.fn(async (callback) => callback(tx)),
+    } as unknown as PrismaService);
+
+    await service.update(
+      admin,
+      assetId,
+      UpdateAssetDto.validate({ name: 'Updated laptop' }),
+    );
+
+    expect(tx.asset.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: assetId },
+        data: { name: 'Updated laptop' },
+      }),
+    );
+    expect(tx.assetHistory.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          assetId,
+          actorId: admin.id,
+          action: 'UPDATED',
+          details: { changedFields: ['name'] },
+        }),
+      }),
+    );
+  });
+
+  it('reports duplicate asset codes as a conflict', async () => {
+    const admin: AuthenticatedUser = { ...requester, roles: ['ADMIN'] };
+    const duplicateError = new Prisma.PrismaClientKnownRequestError(
+      'Unique constraint failed',
+      { code: 'P2002', clientVersion: 'test' },
+    );
+    const service = new AssetsService({
+      assetCategory: { findFirst: vi.fn().mockResolvedValue({ id: 'category-id' }) },
+      $transaction: vi.fn(async (callback) =>
+        callback({
+          asset: { create: vi.fn().mockRejectedValue(duplicateError) },
+          assetHistory: { create: vi.fn() },
+        }),
+      ),
+    } as unknown as PrismaService);
+
+    await expect(
+      service.create(
+        admin,
+        CreateAssetDto.validate({
+          assetTag: 'LAP-001',
+          name: 'Laptop',
+          categoryId: '10000000-0000-4000-8000-000000000001',
+        }),
+      ),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('returns asset details with active assignment and record counts', async () => {
+    const findFirst = vi.fn().mockResolvedValue({ id: 'asset-id' });
+    const service = new AssetsService({
+      asset: { findFirst },
+    } as unknown as PrismaService);
+
+    await expect(
+      service.findOne({ ...requester, roles: ['TECHNICIAN'] }, '10000000-0000-4000-8000-000000000002'),
+    ).resolves.toEqual({ id: 'asset-id' });
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: '10000000-0000-4000-8000-000000000002',
+          deletedAt: null,
+        },
+        include: expect.objectContaining({
+          assignments: expect.objectContaining({ where: { returnedAt: null } }),
+          _count: { select: { assignments: true, maintenance: true, tickets: true } },
+        }),
+      }),
+    );
   });
 
   it('validates required fields and supports clearing nullable asset metadata', () => {
@@ -234,6 +402,64 @@ describe('AssetsService', () => {
         data: expect.objectContaining({ conditionAtReturn: 'FAIR' }),
       }),
     );
+    expect(returnTx.asset.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: assetId, status: 'ASSIGNED', deletedAt: null },
+        data: { status: 'AVAILABLE', condition: 'FAIR' },
+      }),
+    );
+  });
+
+  it('rejects assignments to active users without the requester role', async () => {
+    const admin: AuthenticatedUser = { ...requester, roles: ['ADMIN'] };
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const transaction = vi.fn();
+    const service = new AssetsService({
+      user: { findFirst },
+      $transaction: transaction,
+    } as unknown as PrismaService);
+
+    await expect(
+      service.assign(
+        admin,
+        '10000000-0000-4000-8000-000000000002',
+        AssignAssetDto.validate({ userId: requester.id }),
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: {
+        id: requester.id,
+        active: true,
+        userRoles: { some: { role: { code: 'REQUESTER' } } },
+      },
+      select: { id: true },
+    });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('prevents a competing assignment after the asset status changes', async () => {
+    const admin: AuthenticatedUser = { ...requester, roles: ['ADMIN'] };
+    const assetId = '10000000-0000-4000-8000-000000000002';
+    const tx = {
+      asset: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      assetAssignment: { create: vi.fn() },
+    };
+    const service = new AssetsService({
+      user: { findFirst: vi.fn().mockResolvedValue({ id: requester.id }) },
+      asset: {
+        findFirst: vi.fn().mockResolvedValue({ id: assetId, status: 'AVAILABLE' }),
+      },
+      $transaction: vi.fn(async (callback) => callback(tx)),
+    } as unknown as PrismaService);
+
+    await expect(
+      service.assign(
+        admin,
+        assetId,
+        AssignAssetDto.validate({ userId: requester.id }),
+      ),
+    ).rejects.toThrow(ConflictException);
+    expect(tx.assetAssignment.create).not.toHaveBeenCalled();
   });
 
   it('allows technicians to create maintenance and rejects supervisor writes', async () => {
@@ -385,6 +611,63 @@ describe('AssetsService', () => {
       }),
     );
     expect(tx.assetHistory.create).toHaveBeenCalledOnce();
+  });
+
+  it('rejects regressive maintenance status transitions', async () => {
+    const technician: AuthenticatedUser = {
+      ...requester,
+      roles: ['TECHNICIAN'],
+    };
+    const transaction = vi.fn();
+    const service = new AssetsService({
+      assetMaintenance: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: '10000000-0000-4000-8000-000000000003',
+          status: 'IN_PROGRESS',
+        }),
+      },
+      $transaction: transaction,
+    } as unknown as PrismaService);
+
+    await expect(
+      service.updateMaintenance(
+        technician,
+        '10000000-0000-4000-8000-000000000002',
+        '10000000-0000-4000-8000-000000000003',
+        UpdateMaintenanceDto.validate({ status: 'SCHEDULED' }),
+      ),
+    ).rejects.toThrow(ConflictException);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('returns associated Ticket summaries only to internal asset roles', async () => {
+    const findMany = vi.fn().mockResolvedValue([
+      { id: 'ticket-id', code: 'INC-1', title: 'Broken laptop', status: 'NEW' },
+    ]);
+    const service = new AssetsService({
+      asset: {
+        findFirst: vi.fn().mockResolvedValue({ id: '10000000-0000-4000-8000-000000000002' }),
+      },
+      ticket: { findMany },
+    } as unknown as PrismaService);
+    const assetId = '10000000-0000-4000-8000-000000000002';
+
+    await expect(service.relatedTickets({ ...requester, roles: ['SUPERVISOR'] }, assetId))
+      .resolves.toHaveLength(1);
+    expect(findMany).toHaveBeenCalledWith({
+      where: { assetId },
+      select: {
+        id: true,
+        code: true,
+        title: true,
+        status: true,
+        createdAt: true,
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    await expect(service.relatedTickets(requester, assetId)).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 
   it('filters and paginates collection history records', async () => {

@@ -268,4 +268,13 @@ export class AssetsController {
   history(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
     return this.assetsService.history(request.user, id);
   }
+
+  @Roles('TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Get(':id/tickets')
+  relatedTickets(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.assetsService.relatedTickets(request.user, id);
+  }
 }
