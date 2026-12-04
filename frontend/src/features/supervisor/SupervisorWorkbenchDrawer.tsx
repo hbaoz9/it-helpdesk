@@ -21,6 +21,7 @@ import {
 import {
   assignTicket,
   getCategories,
+  getSupervisorTicketAuditLogs,
   getSupervisorTicketEvents,
   getTicket,
   getTicketSla,
@@ -29,9 +30,9 @@ import {
   triageTicket,
 } from '../../shared/api/tickets';
 import type {
+  AdminAuditLogRecord,
   Category,
   ImpactLevel,
-  SlaHealthStatus,
   SupervisorTechnicianSummary,
   TicketActivity,
   TicketPriority,
@@ -42,7 +43,15 @@ import type {
 import { ApiError } from '../../shared/api/client';
 import TicketPriorityTag from '../../shared/components/tickets/TicketPriorityTag';
 import TicketStatusTag from '../../shared/components/tickets/TicketStatusTag';
+import { PRIORITY_METADATA } from '../../shared/components/tickets/ticketMetadata';
 import TicketRemoteSupportPanel from '../remote-support/TicketRemoteSupportPanel';
+import {
+  SLA_STATUS_META,
+  formatAuditJsonSummary,
+  formatDateTimeVi,
+  getAuditActionMeta,
+  isCompletedTicketStatus,
+} from './supervisorSla';
 
 const IMPACT_OPTIONS: { value: ImpactLevel; label: string }[] = [
   { value: 'LOW', label: 'LOW – Cá nhân (Thấp)' },
@@ -56,23 +65,15 @@ const URGENCY_OPTIONS: { value: UrgencyLevel; label: string }[] = [
   { value: 'HIGH', label: 'HIGH – Cần hỗ trợ ngay (Khẩn cấp)' },
 ];
 
-const PRIORITY_OPTIONS: { value: TicketPriority; label: string }[] = [
-  { value: 'P1', label: 'P1 – Critical' },
-  { value: 'P2', label: 'P2 – High' },
-  { value: 'P3', label: 'P3 – Medium' },
-  { value: 'P4', label: 'P4 – Low' },
-];
-
-const SLA_STATUS_META: Record<
-  SlaHealthStatus,
-  { label: string; color: string }
-> = {
-  MET: { label: 'Đạt cam kết SLA', color: 'success' },
-  ON_TRACK: { label: 'Trong hạn SLA', color: 'processing' },
-  AT_RISK: { label: 'Sắp quá hạn (≥80%)', color: 'warning' },
-  BREACHED: { label: 'Quá hạn SLA', color: 'error' },
-  EXCLUDED: { label: 'Không tính SLA', color: 'default' },
-};
+const PRIORITY_OPTIONS: { value: TicketPriority; label: string }[] = (
+  Object.entries(PRIORITY_METADATA) as [
+    TicketPriority,
+    { label: string; color: string },
+  ][]
+).map(([value, meta]) => ({
+  value,
+  label: meta.label,
+}));
 
 function calculateMatrixPriority(
   impact: ImpactLevel,
@@ -101,8 +102,12 @@ export default function SupervisorWorkbenchDrawer({
 }: SupervisorWorkbenchDrawerProps) {
   const [ticket, setTicket] = useState<TicketRecord | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryError, setCategoryError] = useState<string | null>(null);
   const [events, setEvents] = useState<TicketActivity[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLogRecord[]>([]);
+  const [auditError, setAuditError] = useState<string | null>(null);
   const [sla, setSla] = useState<TicketSlaSnapshot | null>(null);
+  const [slaError, setSlaError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -129,11 +134,25 @@ export default function SupervisorWorkbenchDrawer({
   const [messageApi, contextHolder] = message.useMessage();
 
   useEffect(() => {
+    let active = true;
     getCategories()
-      .then((list) => setCategories(list))
-      .catch(() => {
-        /* Fallback to ticket's category if categories call fails */
+      .then((list) => {
+        if (!active) return;
+        setCategories(list);
+        setCategoryError(null);
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setCategoryError(
+            cause instanceof Error
+              ? cause.message
+              : 'Không tải được danh sách danh mục sự cố.',
+          );
+        }
       });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -146,18 +165,42 @@ export default function SupervisorWorkbenchDrawer({
     Promise.all([
       getTicket(ticketId),
       getSupervisorTicketEvents(ticketId),
-      getTicketSla(ticketId).catch((cause: unknown) => {
-        if (cause instanceof ApiError && cause.status === 503 && cause.message.includes('SLA snapshot unavailable')) {
-          return null;
-        }
-        throw cause;
-      }),
+      getSupervisorTicketAuditLogs(ticketId)
+        .then((logs) => ({ logs, err: null as string | null }))
+        .catch((cause: unknown) => ({
+          logs: [] as AdminAuditLogRecord[],
+          err:
+            cause instanceof Error
+              ? cause.message
+              : 'Không tải được nhật ký Audit.',
+        })),
+      getTicketSla(ticketId)
+        .then((snapshot) => ({ snapshot, err: null as string | null }))
+        .catch((cause: unknown) => {
+          if (
+            cause instanceof ApiError &&
+            cause.status === 503 &&
+            cause.message.includes('SLA snapshot unavailable')
+          ) {
+            return { snapshot: null, err: null };
+          }
+          return {
+            snapshot: null,
+            err:
+              cause instanceof Error
+                ? cause.message
+                : 'Không tải được thông tin SLA.',
+          };
+        }),
     ])
-      .then(([loadedTicket, loadedEvents, loadedSla]) => {
+      .then(([loadedTicket, loadedEvents, loadedAudit, loadedSla]) => {
         if (!active) return;
         setTicket(loadedTicket);
         setEvents(loadedEvents);
-        setSla(loadedSla);
+        setAuditLogs(loadedAudit.logs);
+        setAuditError(loadedAudit.err);
+        setSla(loadedSla.snapshot);
+        setSlaError(loadedSla.err);
         setError(null);
         setTriageCategoryId(loadedTicket.category.id);
         setTriageImpact(loadedTicket.impact);
@@ -195,6 +238,20 @@ export default function SupervisorWorkbenchDrawer({
     [triageImpact, triageUrgency],
   );
 
+  const categorySelectOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cat of categories) {
+      map.set(cat.id, cat.name);
+    }
+    if (ticket && !map.has(ticket.category.id)) {
+      map.set(ticket.category.id, ticket.category.name);
+    }
+    return Array.from(map.entries()).map(([value, label]) => ({
+      value,
+      label,
+    }));
+  }, [categories, ticket]);
+
   async function executeSupervisorAction(
     runner: () => Promise<TicketRecord>,
     successMessage: string,
@@ -231,6 +288,10 @@ export default function SupervisorWorkbenchDrawer({
     ticket !== null &&
     ticket.status !== 'CLOSED' &&
     ticket.status !== 'REJECTED';
+  const isSameAssigneeSelected =
+    Boolean(ticket?.assignee?.id) &&
+    selectedAssigneeId === ticket?.assignee?.id;
+  const isCompletedTicket = ticket !== null && isCompletedTicketStatus(ticket.status);
 
   return (
     <Drawer
@@ -239,14 +300,14 @@ export default function SupervisorWorkbenchDrawer({
           ? `Điều phối Ticket: ${ticket.code} (v${ticket.version})`
           : 'Chi tiết & Điều phối Ticket'
       }
-      width={720}
+      width={740}
       open={Boolean(ticketId)}
       onClose={onClose}
     >
       {contextHolder}
       {isLoadingTicket ? (
         <div style={{ textAlign: 'center', padding: 48 }}>
-          <Spin size="large" />
+          <Spin size="large" tip="Đang tải chi tiết Ticket..." />
         </div>
       ) : error && !ticket ? (
         <Alert
@@ -283,7 +344,7 @@ export default function SupervisorWorkbenchDrawer({
             size="small"
             title={ticket.title}
             extra={
-              <Space>
+              <Space wrap>
                 <TicketPriorityTag priority={ticket.priority} />
                 <TicketStatusTag status={ticket.status} />
               </Space>
@@ -310,8 +371,18 @@ export default function SupervisorWorkbenchDrawer({
                 <Tag>{ticket.impact}</Tag> × <Tag>{ticket.urgency}</Tag>
               </Descriptions.Item>
               <Descriptions.Item label="Thời điểm tạo">
-                {new Date(ticket.createdAt).toLocaleString('vi-VN')}
+                {formatDateTimeVi(ticket.createdAt)}
               </Descriptions.Item>
+              {ticket.resolvedAt && (
+                <Descriptions.Item label="Thời điểm giải quyết">
+                  {formatDateTimeVi(ticket.resolvedAt)}
+                </Descriptions.Item>
+              )}
+              {ticket.closedAt && (
+                <Descriptions.Item label="Thời điểm đóng">
+                  {formatDateTimeVi(ticket.closedAt)}
+                </Descriptions.Item>
+              )}
             </Descriptions>
 
             {ticket.asset && (
@@ -348,42 +419,98 @@ export default function SupervisorWorkbenchDrawer({
             </Typography.Paragraph>
           </Card>
 
-          {/* Thông tin SLA (Dữ liệu nền cho SLA Worker Tuần 5) */}
-          {sla && (
+          {/* Giám sát SLA 24/7 */}
+          {slaError ? (
+            <Alert
+              type="warning"
+              showIcon
+              message="Không thể tải thông tin SLA"
+              description={slaError}
+            />
+          ) : sla ? (
             <Card
               size="small"
               title="Giám sát thời hạn SLA 24/7"
               extra={
-                <Tag color={SLA_STATUS_META[sla.overallStatus].color}>
-                  {SLA_STATUS_META[sla.overallStatus].label}
-                </Tag>
+                isCompletedTicket && sla.overallStatus === 'BREACHED' ? (
+                  <Tag color="volcano">Đã xong · Quá hạn lịch sử</Tag>
+                ) : (
+                  <Tag color={SLA_STATUS_META[sla.overallStatus].color}>
+                    {SLA_STATUS_META[sla.overallStatus].label}
+                  </Tag>
+                )
               }
             >
-              <Alert
-                type="info"
-                showIcon
-                style={{ marginBottom: 12 }}
-                message={`Hạn SLA chốt khi tạo Ticket theo chính sách ${sla.policyPriority ?? 'không xác định'} (revision ${sla.policyRevision}). Priority hiện tại: ${sla.priority}.`}
-                description={`Mục tiêu phản hồi ${sla.responseTargetMinutes} phút, giải quyết ${sla.resolutionTargetMinutes} phút. Phân loại hoặc điều chỉnh Priority sau đó không đổi hai deadline bên dưới.`}
-              />
+              {ticket.status === 'REJECTED' ? (
+                <Alert
+                  type="info"
+                  showIcon
+                  style={{ marginBottom: 12 }}
+                  message="Ticket đã bị từ chối nên được loại trừ khỏi thống kê SLA."
+                />
+              ) : isCompletedTicket ? (
+                <Alert
+                  type={sla.overallStatus === 'BREACHED' ? 'warning' : 'success'}
+                  showIcon
+                  style={{ marginBottom: 12 }}
+                  message={
+                    sla.overallStatus === 'BREACHED'
+                      ? 'Ticket đã hoàn tất nhưng từng vượt hạn SLA trong quá trình xử lý.'
+                      : 'Ticket đã hoàn tất đúng cam kết SLA.'
+                  }
+                  description="Ticket đã giải quyết hoặc đã đóng sẽ không bị tính vào cảnh báo quá hạn / sắp quá hạn đang mở trên Dashboard."
+                />
+              ) : (
+                <Alert
+                  type={
+                    sla.overallStatus === 'BREACHED'
+                      ? 'error'
+                      : sla.overallStatus === 'AT_RISK'
+                        ? 'warning'
+                        : 'info'
+                  }
+                  showIcon
+                  style={{ marginBottom: 12 }}
+                  message={`Hạn SLA chốt khi tạo Ticket theo chính sách ${sla.policyPriority ?? 'không xác định'} (revision ${sla.policyRevision}). Priority hiện tại: ${sla.priority}.`}
+                  description={`Mục tiêu phản hồi ${sla.responseTargetMinutes} phút, giải quyết ${sla.resolutionTargetMinutes} phút. Phân loại hoặc điều chỉnh Priority sau đó không đổi hai deadline bên dưới.`}
+                />
+              )}
               <Descriptions column={{ xs: 1, sm: 2 }} size="small" bordered>
                 <Descriptions.Item label="Hạn phản hồi đầu tiên">
-                  {new Date(sla.responseDueAt).toLocaleString('vi-VN')}{' '}
-                  <Tag color={SLA_STATUS_META[sla.responseStatus].color}>
-                    {SLA_STATUS_META[sla.responseStatus].label}
-                  </Tag>
+                  <div>{formatDateTimeVi(sla.responseDueAt)}</div>
+                  <Space size={6} style={{ marginTop: 4 }} wrap>
+                    <Tag color={SLA_STATUS_META[sla.responseStatus].color}>
+                      {SLA_STATUS_META[sla.responseStatus].label}
+                    </Tag>
+                    {sla.firstResponseAt && (
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        Phản hồi lúc: {formatDateTimeVi(sla.firstResponseAt)}
+                      </Typography.Text>
+                    )}
+                  </Space>
                 </Descriptions.Item>
                 <Descriptions.Item label="Hạn giải quyết">
-                  {new Date(sla.resolutionDueAt).toLocaleString('vi-VN')}{' '}
-                  <Tag color={SLA_STATUS_META[sla.resolutionStatus].color}>
-                    {SLA_STATUS_META[sla.resolutionStatus].label}
-                  </Tag>
+                  <div>{formatDateTimeVi(sla.resolutionDueAt)}</div>
+                  <Space size={6} style={{ marginTop: 4 }} wrap>
+                    <Tag color={SLA_STATUS_META[sla.resolutionStatus].color}>
+                      {SLA_STATUS_META[sla.resolutionStatus].label}
+                    </Tag>
+                    {sla.resolvedAt && (
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        Giải quyết lúc: {formatDateTimeVi(sla.resolvedAt)}
+                      </Typography.Text>
+                    )}
+                  </Space>
                 </Descriptions.Item>
               </Descriptions>
             </Card>
-          )}
-          {!sla && (
-            <Alert type="info" showIcon message="Ticket cũ chưa có SLA snapshot; chưa thể xác định deadline lịch sử." />
+          ) : (
+            <Alert
+              type="warning"
+              showIcon
+              message="Chưa có dữ liệu SLA hợp lệ cho Ticket này"
+              description="Ticket cũ hoặc chưa có bản ghi SLA snapshot hợp lệ; hệ thống đánh dấu là 'Chưa có dữ liệu SLA' và không ước tính sai deadline."
+            />
           )}
 
           {/* Giám sát phiên hỗ trợ từ xa */}
@@ -401,6 +528,14 @@ export default function SupervisorWorkbenchDrawer({
               title="1. Phân loại Ticket mới (Triage: NEW → TRIAGED)"
             >
               <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                {categoryError && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message="Không tải được toàn bộ danh mục"
+                    description={`${categoryError} Đang giữ nguyên danh mục hiện tại của Ticket.`}
+                  />
+                )}
                 <Typography.Text type="secondary" style={{ fontSize: 13 }}>
                   Theo quy tắc BR-01, Ticket ở trạng thái <strong>NEW</strong>{' '}
                   phải được kiểm tra danh mục, mức độ ảnh hưởng và khẩn cấp để
@@ -413,10 +548,7 @@ export default function SupervisorWorkbenchDrawer({
                     <Select
                       style={{ width: '100%', marginTop: 4 }}
                       value={triageCategoryId}
-                      options={categories.map((cat) => ({
-                        value: cat.id,
-                        label: cat.name,
-                      }))}
+                      options={categorySelectOptions}
                       onChange={setTriageCategoryId}
                     />
                   </Col>
@@ -471,7 +603,7 @@ export default function SupervisorWorkbenchDrawer({
                           urgency: triageUrgency,
                           reason: triageReason.trim() || undefined,
                         }),
-                      `Đã phân loại Ticket ${ticket.code} sang trạng thái TRIAGED (${computedTriagePriority}).`,
+                      `Đã phân loại Ticket ${ticket.code} sang trạng thái TRIAGED (${computedTriagePriority}) và ghi nhận Audit.`,
                     )
                   }
                 >
@@ -501,6 +633,13 @@ export default function SupervisorWorkbenchDrawer({
               }
             >
               <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                {technicians.length === 0 && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message="Chưa có kỹ thuật viên đang hoạt động để phân công."
+                  />
+                )}
                 <div>
                   <Typography.Text strong>
                     Chọn Kỹ thuật viên phụ trách
@@ -512,12 +651,13 @@ export default function SupervisorWorkbenchDrawer({
                     onChange={setSelectedAssigneeId}
                     options={technicians.map((tech) => {
                       const isRequester = tech.id === ticket.requester.id;
+                      const isCurrent = tech.id === ticket.assignee?.id;
                       return {
                         value: tech.id,
                         disabled: isRequester,
                         label: `${tech.fullName} (${tech.email}) — Đang xử lý: ${tech.activeAssignedCount} Ticket${
-                          isRequester ? ' [Người tạo Ticket]' : ''
-                        }`,
+                          isCurrent ? ' [Đang phụ trách]' : ''
+                        }${isRequester ? ' [Người tạo Ticket]' : ''}`,
                       };
                     })}
                   />
@@ -534,10 +674,16 @@ export default function SupervisorWorkbenchDrawer({
                   maxLength={500}
                 />
 
+                {isSameAssigneeSelected && (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Kỹ thuật viên này hiện đang phụ trách Ticket. Hãy chọn kỹ thuật viên khác để điều chuyển.
+                  </Typography.Text>
+                )}
+
                 <Button
                   type="primary"
                   loading={busy}
-                  disabled={!selectedAssigneeId}
+                  disabled={!selectedAssigneeId || isSameAssigneeSelected}
                   onClick={() =>
                     void executeSupervisorAction(
                       () =>
@@ -547,8 +693,8 @@ export default function SupervisorWorkbenchDrawer({
                           reason: assignReason.trim() || undefined,
                         }),
                       ticket.assignee
-                        ? `Đã phân công lại Ticket ${ticket.code} và lưu lịch sử.`
-                        : `Đã phân công Ticket ${ticket.code} sang trạng thái ASSIGNED.`,
+                        ? `Đã phân công lại Ticket ${ticket.code}, gửi thông báo và ghi Audit Log.`
+                        : `Đã phân công Ticket ${ticket.code} sang trạng thái ASSIGNED, gửi thông báo cho Technician và ghi Audit Log.`,
                     )
                   }
                 >
@@ -568,7 +714,7 @@ export default function SupervisorWorkbenchDrawer({
             >
               <Space direction="vertical" size={10} style={{ width: '100%' }}>
                 <Typography.Text type="secondary">
-                  Đổi Priority chỉ cập nhật mức ưu tiên xử lý. Deadline SLA đã chốt khi tạo Ticket được giữ nguyên.
+                  Đổi Priority cập nhật mức ưu tiên xử lý, gửi thông báo cho người phụ trách &amp; người gửi và lưu Audit Log. Deadline SLA đã chốt khi tạo Ticket được giữ nguyên.
                 </Typography.Text>
                 <Select
                   style={{ width: '100%' }}
@@ -597,7 +743,7 @@ export default function SupervisorWorkbenchDrawer({
                           priority: overridePriorityValue,
                           reason: overrideReason.trim(),
                         }),
-                      `Đã cập nhật Priority sang ${overridePriorityValue} và ghi nhận Audit.`,
+                      `Đã cập nhật Priority sang ${overridePriorityValue}, gửi thông báo và ghi nhận Audit Log.`,
                     )
                   }
                 >
@@ -623,7 +769,7 @@ export default function SupervisorWorkbenchDrawer({
                 />
                 <Popconfirm
                   title="Xác nhận từ chối Ticket này?"
-                  description="Ticket sẽ chuyển sang trạng thái REJECTED kèm lý do trong lịch sử."
+                  description="Ticket sẽ chuyển sang trạng thái REJECTED, gửi thông báo cho người gửi và lưu Audit Log."
                   okText="Từ chối Ticket"
                   cancelText="Hủy"
                   onConfirm={() =>
@@ -634,7 +780,7 @@ export default function SupervisorWorkbenchDrawer({
                           ticket.version,
                           rejectReason.trim(),
                         ),
-                      `Đã từ chối Ticket ${ticket.code}.`,
+                      `Đã từ chối Ticket ${ticket.code} và ghi nhận Audit Log.`,
                     )
                   }
                 >
@@ -650,10 +796,84 @@ export default function SupervisorWorkbenchDrawer({
             </Card>
           )}
 
-          {/* Lịch sử thao tác & Audit Log */}
-          <Card size="small" title="Lịch sử điều phối & Audit Timeline">
+          {/* Nhật ký Audit chính thức (Audit Logs) */}
+          <Card size="small" title={`Nhật ký Audit Log (${auditLogs.length})`}>
+            {auditError ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="Không tải được nhật ký Audit"
+                description={auditError}
+              />
+            ) : auditLogs.length === 0 ? (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="Chưa có bản ghi Audit nào cho Ticket này"
+              />
+            ) : (
+              <Timeline
+                items={auditLogs.map((log) => {
+                  const meta = getAuditActionMeta(log.action);
+                  const beforeSummary = formatAuditJsonSummary(log.beforeJson);
+                  const afterSummary = formatAuditJsonSummary(log.afterJson);
+                  return {
+                    key: log.id,
+                    content: (
+                      <div>
+                        <Space wrap size={6}>
+                          <Tag color={meta.color}>{meta.label}</Tag>
+                          {log.actor && <Tag>{log.actor.fullName}</Tag>}
+                        </Space>
+                        <div>
+                          <Typography.Text
+                            type="secondary"
+                            style={{ fontSize: 12 }}
+                          >
+                            {formatDateTimeVi(log.createdAt)}
+                          </Typography.Text>
+                        </div>
+                        {(beforeSummary || afterSummary) && (
+                          <div style={{ fontSize: 12, marginTop: 4 }}>
+                            {beforeSummary && (
+                              <div>
+                                <Typography.Text type="secondary">
+                                  Trước:
+                                </Typography.Text>{' '}
+                                {beforeSummary}
+                              </div>
+                            )}
+                            {afterSummary && (
+                              <div>
+                                <Typography.Text type="secondary">
+                                  Sau:
+                                </Typography.Text>{' '}
+                                {afterSummary}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {log.reason && (
+                          <Typography.Paragraph
+                            style={{ marginTop: 4, marginBottom: 0, fontSize: 13 }}
+                          >
+                            <strong>Lý do:</strong> {log.reason}
+                          </Typography.Paragraph>
+                        )}
+                      </div>
+                    ),
+                  };
+                })}
+              />
+            )}
+          </Card>
+
+          {/* Lịch sử hoạt động Ticket */}
+          <Card size="small" title="Lịch sử hoạt động & Điều phối Ticket">
             {events.length === 0 ? (
-              <Empty description="Chưa có sự kiện nào được ghi nhận" />
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="Chưa có sự kiện nào được ghi nhận"
+              />
             ) : (
               <Timeline
                 items={[
@@ -668,7 +888,7 @@ export default function SupervisorWorkbenchDrawer({
                             type="secondary"
                             style={{ fontSize: 12 }}
                           >
-                            {new Date(ticket.createdAt).toLocaleString('vi-VN')}
+                            {formatDateTimeVi(ticket.createdAt)}
                           </Typography.Text>
                         </div>
                       </div>
@@ -694,7 +914,7 @@ export default function SupervisorWorkbenchDrawer({
                             type="secondary"
                             style={{ fontSize: 12 }}
                           >
-                            {new Date(ev.createdAt).toLocaleString('vi-VN')}
+                            {formatDateTimeVi(ev.createdAt)}
                           </Typography.Text>
                         </div>
                         {ev.content && (

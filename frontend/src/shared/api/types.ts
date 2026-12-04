@@ -12,6 +12,12 @@ export type TicketPriority = 'P1' | 'P2' | 'P3' | 'P4';
 export type ImpactLevel = 'LOW' | 'MEDIUM' | 'HIGH';
 export type UrgencyLevel = 'LOW' | 'MEDIUM' | 'HIGH';
 export type SlaHealthStatus = 'MET' | 'ON_TRACK' | 'AT_RISK' | 'BREACHED' | 'EXCLUDED';
+export type TicketStatusGroup = 'QUEUE' | 'IN_PROGRESS' | 'RESOLVED' | 'OPEN';
+export type SupervisorSlaFilter =
+  | SlaHealthStatus
+  | 'ATTENTION'
+  | 'COMPLETED_BREACHED'
+  | 'UNKNOWN';
 export type RemoteSessionStatus =
   | 'REQUESTED'
   | 'APPROVED'
@@ -142,6 +148,8 @@ export interface SupervisorDashboardSummary {
   totalTickets: number;
   unassignedCount: number;
   triageQueueCount: number;
+  inProgressCount: number;
+  resolvedCount: number;
   byStatus: Record<TicketStatus, number>;
   byPriority: Record<TicketPriority, number>;
   sla: {
@@ -149,8 +157,10 @@ export interface SupervisorDashboardSummary {
     atRisk: number;
     breached: number;
     met: number;
+    completedBreached: number;
     excluded: number;
     unknown: number;
+    activeUnknown: number;
   };
   workloadByTechnician: SupervisorTechnicianSummary[];
 }

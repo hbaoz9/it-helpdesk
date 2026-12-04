@@ -7,6 +7,7 @@ import {
 import { CategoriesService } from '../categories/categories.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TicketActionDto } from './dto/ticket-action.dto.js';
+import { TicketQueryDto } from './dto/ticket-query.dto.js';
 import {
   AssignTicketDto,
   OverridePriorityDto,
@@ -138,18 +139,30 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
         await expect(service.listTechnicians(actor)).rejects.toThrow(
           ForbiddenException,
         );
+        await expect(
+          service.countSupervisor(actor, TicketQueryDto.validate({ scope: 'supervisor' })),
+        ).rejects.toThrow(ForbiddenException);
+        await expect(
+          service.getSupervisorTicketAuditLogs(actor, 'ticket-1'),
+        ).rejects.toThrow(ForbiddenException);
+        await expect(
+          service.findAll(actor, TicketQueryDto.validate({ scope: 'supervisor' })),
+        ).rejects.toThrow(ForbiddenException);
       }
     });
   });
 
   describe('Triage (NEW -> TRIAGED) & Priority Matrix', () => {
-    it('triages a NEW ticket, calculates 3x3 priority, and records audit history', async () => {
+    it('triages a NEW ticket, calculates 3x3 priority, and records audit history and notification', async () => {
       const now = new Date('2026-11-20T09:00:00.000Z');
       const tx = {
         ticket: {
           findFirst: vi.fn().mockResolvedValue({
             id: 'ticket-1',
+            code: 'INC-2026-0001',
+            title: 'Lỗi mạng tầng 3',
             status: 'NEW',
+            requesterId: requester.id,
             categoryId: '10000000-0000-4000-8000-000000000001',
             impact: 'MEDIUM',
             urgency: 'LOW',
@@ -159,6 +172,8 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
         },
         ticketSla: { updateMany: vi.fn() },
         ticketActivity: { create: vi.fn() },
+        auditLog: { create: vi.fn() },
+        notification: { create: vi.fn() },
       };
       const service = serviceWith({
         $transaction: vi.fn((cb) => cb(tx)),
@@ -203,6 +218,27 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
             actorId: supervisor.id,
             fromStatus: 'NEW',
             toStatus: 'TRIAGED',
+          }),
+        }),
+      );
+      expect(tx.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            actorId: supervisor.id,
+            action: 'TICKET_TRIAGED',
+            entityType: 'TICKET',
+            entityId: 'ticket-1',
+            ticketId: 'ticket-1',
+            reason: 'Ảnh hưởng cả tầng 3',
+          }),
+        }),
+      );
+      expect(tx.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: requester.id,
+            ticketId: 'ticket-1',
+            eventKey: 'ticket_triaged:ticket-1:v2',
           }),
         }),
       );
@@ -292,13 +328,16 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('assigns a TRIAGED ticket to ASSIGNED and logs reassignment history when changing technician', async () => {
+    it('assigns a TRIAGED ticket to ASSIGNED, writes AuditLog + Notifications, and logs reassignment history', async () => {
       const tx = {
         ticket: {
           findFirst: vi
             .fn()
             .mockResolvedValueOnce({
               id: 'ticket-1',
+              code: 'INC-2026-0001',
+              title: 'Mất kết nối VPN',
+              priority: 'P2',
               status: 'TRIAGED',
               requesterId: requester.id,
               assigneeId: null,
@@ -306,10 +345,23 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
             })
             .mockResolvedValueOnce({
               id: 'ticket-1',
+              code: 'INC-2026-0001',
+              title: 'Mất kết nối VPN',
+              priority: 'P2',
               status: 'ASSIGNED',
               requesterId: requester.id,
               assigneeId: techId1,
               assignee: { id: techId1, fullName: 'Tech One' },
+            })
+            .mockResolvedValueOnce({
+              id: 'ticket-1',
+              code: 'INC-2026-0001',
+              title: 'Mất kết nối VPN',
+              priority: 'P2',
+              status: 'ASSIGNED',
+              requesterId: requester.id,
+              assigneeId: techId2,
+              assignee: { id: techId2, fullName: 'Tech Two' },
             }),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
@@ -320,6 +372,8 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
             .mockResolvedValueOnce({ id: techId2, fullName: 'Tech Two' }),
         },
         ticketActivity: { create: vi.fn() },
+        auditLog: { create: vi.fn() },
+        notification: { create: vi.fn() },
       };
       const service = serviceWith({
         $transaction: vi.fn((cb) => cb(tx)),
@@ -345,6 +399,37 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
           }),
         }),
       );
+      expect(tx.auditLog.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            actorId: supervisor.id,
+            action: 'TICKET_ASSIGNED',
+            entityType: 'TICKET',
+            ticketId: 'ticket-1',
+          }),
+        }),
+      );
+      // Notifies assigned technician + requester
+      expect(tx.notification.create).toHaveBeenCalledTimes(2);
+      expect(tx.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: techId1,
+            ticketId: 'ticket-1',
+            title: 'Bạn được phân công Ticket INC-2026-0001',
+          }),
+        }),
+      );
+      expect(tx.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: requester.id,
+            ticketId: 'ticket-1',
+          }),
+        }),
+      );
+
+      tx.notification.create.mockClear();
 
       await service.assignTicket(
         supervisor,
@@ -365,20 +450,64 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
           }),
         }),
       );
+      expect(tx.auditLog.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            actorId: supervisor.id,
+            action: 'TICKET_REASSIGNED',
+            reason: 'Điều chuyển ca trực',
+          }),
+        }),
+      );
+      // Notifies new technician, previous technician, and requester
+      expect(tx.notification.create).toHaveBeenCalledTimes(3);
+      expect(tx.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ userId: techId2 }),
+        }),
+      );
+      expect(tx.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ userId: techId1 }),
+        }),
+      );
+
+      // Reassigning to the same technician is rejected
+      await expect(
+        service.assignTicket(
+          supervisor,
+          'ticket-1',
+          AssignTicketDto.validate({ version: 4, assigneeId: techId2 }),
+        ),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 
   describe('Reject & Override Priority', () => {
-    it('rejects a NEW or TRIAGED ticket with a mandatory reason and blocks rejecting IN_PROGRESS tickets', async () => {
+    it('rejects a NEW or TRIAGED ticket with a mandatory reason, records AuditLog + Notification, and blocks rejecting IN_PROGRESS tickets', async () => {
       const tx = {
         ticket: {
           findFirst: vi
             .fn()
-            .mockResolvedValueOnce({ id: 'ticket-1', status: 'NEW' })
-            .mockResolvedValueOnce({ id: 'ticket-1', status: 'IN_PROGRESS' }),
+            .mockResolvedValueOnce({
+              id: 'ticket-1',
+              code: 'INC-2026-0002',
+              title: 'Yêu cầu trùng',
+              status: 'NEW',
+              requesterId: requester.id,
+            })
+            .mockResolvedValueOnce({
+              id: 'ticket-1',
+              code: 'INC-2026-0002',
+              title: 'Yêu cầu trùng',
+              status: 'IN_PROGRESS',
+              requesterId: requester.id,
+            }),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         ticketActivity: { create: vi.fn() },
+        auditLog: { create: vi.fn() },
+        notification: { create: vi.fn() },
       };
       const service = serviceWith({
         $transaction: vi.fn((cb) => cb(tx)),
@@ -399,6 +528,22 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
           ),
         ),
       ).resolves.toEqual({ id: 'ticket-1', status: 'REJECTED' });
+      expect(tx.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: 'TICKET_REJECTED',
+            reason: 'Yêu cầu trùng với INC-2026-0001',
+          }),
+        }),
+      );
+      expect(tx.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: requester.id,
+            ticketId: 'ticket-1',
+          }),
+        }),
+      );
 
       await expect(
         service.rejectTicket(
@@ -412,18 +557,35 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
       ).rejects.toThrow(ConflictException);
     });
 
-    it('overrides priority with mandatory reason and logs audit trail', async () => {
+    it('overrides priority with mandatory reason, logs AuditLog + Notifications, and blocks no-op override', async () => {
       const tx = {
         ticket: {
-          findFirst: vi.fn().mockResolvedValue({
-            id: 'ticket-1',
-            status: 'ASSIGNED',
-            priority: 'P3',
-          }),
+          findFirst: vi
+            .fn()
+            .mockResolvedValueOnce({
+              id: 'ticket-1',
+              code: 'INC-2026-0003',
+              title: 'Lỗi cổng thanh toán',
+              status: 'ASSIGNED',
+              priority: 'P3',
+              requesterId: requester.id,
+              assigneeId: technician.id,
+            })
+            .mockResolvedValueOnce({
+              id: 'ticket-1',
+              code: 'INC-2026-0003',
+              title: 'Lỗi cổng thanh toán',
+              status: 'ASSIGNED',
+              priority: 'P1',
+              requesterId: requester.id,
+              assigneeId: technician.id,
+            }),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         ticketSla: { updateMany: vi.fn() },
         ticketActivity: { create: vi.fn() },
+        auditLog: { create: vi.fn() },
+        notification: { create: vi.fn() },
       };
       const service = serviceWith({
         $transaction: vi.fn((cb) => cb(tx)),
@@ -454,7 +616,47 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
           }),
         }),
       );
+      expect(tx.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            actorId: supervisor.id,
+            action: 'TICKET_PRIORITY_OVERRIDDEN',
+            entityType: 'TICKET',
+            ticketId: 'ticket-1',
+            reason: 'Ảnh hưởng hệ thống thanh toán',
+          }),
+        }),
+      );
+      expect(tx.notification.create).toHaveBeenCalledTimes(2);
+      expect(tx.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: technician.id,
+            ticketId: 'ticket-1',
+          }),
+        }),
+      );
+      expect(tx.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: requester.id,
+            ticketId: 'ticket-1',
+          }),
+        }),
+      );
       expect(tx.ticketSla.updateMany).not.toHaveBeenCalled();
+
+      await expect(
+        service.overridePriority(
+          supervisor,
+          'ticket-1',
+          OverridePriorityDto.validate({
+            version: 4,
+            priority: 'P1',
+            reason: 'Giữ nguyên ưu tiên',
+          }),
+        ),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 
@@ -669,6 +871,10 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
       expect(dashboard.sla.unknown).toBe(1);
       expect(dashboard.sla.excluded).toBe(1);
       expect(dashboard.sla.met).toBe(0);
+      expect(dashboard.sla.completedBreached).toBe(0);
+      expect(dashboard.sla.activeUnknown).toBe(0);
+      expect(dashboard.inProgressCount).toBe(1);
+      expect(dashboard.resolvedCount).toBe(1);
       expect(dashboard.workloadByTechnician).toEqual([
         expect.objectContaining({
           id: technician.id,
@@ -676,6 +882,323 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
           inProgressCount: 1,
         }),
       ]);
+    });
+
+    it('never miscounts RESOLVED or CLOSED tickets as active onTrack, atRisk, or breached SLA', async () => {
+      const createdAt = new Date('2026-11-20T08:00:00.000Z');
+      const now = new Date('2026-11-22T08:00:00.000Z');
+      const target = {
+        policyRevision: 1,
+        responseTargetMinutes: 30,
+        resolutionTargetMinutes: 240,
+        responseDueAt: new Date('2026-11-20T08:30:00.000Z'),
+        resolutionDueAt: new Date('2026-11-20T12:00:00.000Z'),
+        firstResponseAt: null as Date | null,
+      };
+
+      // Resolved early without explicit firstResponseAt -> MET (not ON_TRACK / AT_RISK / BREACHED)
+      const resolvedEarly = {
+        id: 'resolved-early',
+        priority: 'P2' as const,
+        status: 'RESOLVED' as const,
+        createdAt,
+        resolvedAt: new Date('2026-11-20T08:20:00.000Z'),
+        closedAt: null,
+      };
+      expect(computeTicketSla(resolvedEarly, target, now)).toMatchObject({
+        responseStatus: 'MET',
+        resolutionStatus: 'MET',
+        overallStatus: 'MET',
+      });
+
+      // Closed legacy ticket with closedAt only (no resolvedAt) -> uses closedAt, never ticks live
+      const closedWithClosedAt = {
+        id: 'closed-legacy',
+        priority: 'P2' as const,
+        status: 'CLOSED' as const,
+        createdAt,
+        resolvedAt: null,
+        closedAt: new Date('2026-11-20T08:25:00.000Z'),
+      };
+      expect(computeTicketSla(closedWithClosedAt, target, now).overallStatus).toBe('MET');
+
+      // Closed corrupt ticket with no timestamps -> EXCLUDED, never active AT_RISK/BREACHED
+      const closedNoTimestamp = {
+        id: 'closed-corrupt',
+        priority: 'P2' as const,
+        status: 'CLOSED' as const,
+        createdAt,
+        resolvedAt: null,
+        closedAt: null,
+      };
+      expect(computeTicketSla(closedNoTimestamp, target, now).overallStatus).toBe('EXCLUDED');
+
+      // Dashboard aggregation must separate active open breaches from historical completed breaches
+      const service = serviceWith({
+        ticket: {
+          findMany: vi.fn().mockResolvedValue([
+            // Active open AT_RISK ticket
+            {
+              id: 'open-at-risk',
+              assigneeId: technician.id,
+              priority: 'P2',
+              status: 'IN_PROGRESS',
+              createdAt: new Date('2026-11-22T07:35:00.000Z'),
+              resolvedAt: null,
+              closedAt: null,
+              ticketSla: {
+                policyRevision: 1,
+                responseTargetMinutes: 30,
+                resolutionTargetMinutes: 240,
+                responseDueAt: new Date('2026-11-22T08:05:00.000Z'),
+                resolutionDueAt: new Date('2026-11-22T11:35:00.000Z'),
+                firstResponseAt: null,
+              },
+            },
+            // Resolved ON TIME (even without firstResponseAt) -> sla.met
+            { ...resolvedEarly, assigneeId: technician.id, ticketSla: target },
+            // Closed AFTER resolutionDueAt -> historical completedBreached, NOT active sla.breached
+            {
+              id: 'closed-late',
+              assigneeId: technician.id,
+              priority: 'P2',
+              status: 'CLOSED',
+              createdAt,
+              resolvedAt: new Date('2026-11-20T15:00:00.000Z'),
+              closedAt: new Date('2026-11-21T09:00:00.000Z'),
+              ticketSla: {
+                ...target,
+                firstResponseAt: new Date('2026-11-20T08:10:00.000Z'),
+              },
+            },
+            // Open ticket with invalid (0-minute) SLA snapshot -> unknown + activeUnknown
+            {
+              id: 'invalid-sla',
+              assigneeId: null,
+              priority: 'P3',
+              status: 'NEW',
+              createdAt: now,
+              resolvedAt: null,
+              closedAt: null,
+              ticketSla: {
+                policyRevision: 1,
+                responseTargetMinutes: 0,
+                resolutionTargetMinutes: 0,
+                responseDueAt: now,
+                resolutionDueAt: now,
+                firstResponseAt: null,
+              },
+            },
+          ]),
+        },
+        user: {
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+      });
+
+      const dashboard = await service.getSupervisorDashboard(supervisor, now);
+      expect(dashboard.totalTickets).toBe(4);
+      expect(dashboard.triageQueueCount).toBe(1);
+      expect(dashboard.inProgressCount).toBe(1);
+      expect(dashboard.resolvedCount).toBe(2);
+      expect(dashboard.sla).toEqual({
+        onTrack: 0,
+        atRisk: 1,
+        breached: 0,
+        met: 1,
+        completedBreached: 1,
+        excluded: 0,
+        unknown: 1,
+        activeUnknown: 1,
+      });
+      const slaSum =
+        dashboard.sla.onTrack +
+        dashboard.sla.atRisk +
+        dashboard.sla.breached +
+        dashboard.sla.met +
+        dashboard.sla.completedBreached +
+        dashboard.sla.excluded +
+        dashboard.sla.unknown;
+      expect(slaSum).toBe(dashboard.totalTickets);
+    });
+  });
+
+  describe('Supervisor Scope Filtering, Count & Audit Logs', () => {
+    const techId1 = '10000000-0000-4000-8000-000000000011';
+
+    it('validates supervisor query parameters (assigneeId, statusGroup, slaStatus)', () => {
+      const dto = TicketQueryDto.validate({
+        scope: 'supervisor',
+        statusGroup: 'IN_PROGRESS',
+        assigneeId: techId1,
+        priority: 'P1',
+        slaStatus: 'COMPLETED_BREACHED',
+      });
+      expect(dto).toMatchObject({
+        scope: 'supervisor',
+        statusGroup: 'IN_PROGRESS',
+        assigneeId: techId1,
+        priority: 'P1',
+        slaStatus: 'COMPLETED_BREACHED',
+      });
+      expect(
+        TicketQueryDto.validate({ scope: 'supervisor', assigneeId: 'UNASSIGNED' })
+          .assigneeId,
+      ).toBe('UNASSIGNED');
+      expect(() =>
+        TicketQueryDto.validate({ scope: 'assigned', assigneeId: techId1 }),
+      ).toThrow(BadRequestException);
+      expect(() =>
+        TicketQueryDto.validate({ scope: 'assigned', statusGroup: 'QUEUE' }),
+      ).toThrow(BadRequestException);
+      expect(() =>
+        TicketQueryDto.validate({ scope: 'assigned', slaStatus: 'COMPLETED_BREACHED' }),
+      ).toThrow(BadRequestException);
+    });
+
+    it('filters supervisor tickets by assigneeId, status, priority, and attaches computed SLA', async () => {
+      const now = new Date();
+      const findMany = vi.fn().mockResolvedValue([
+        {
+          id: 't-sup-1',
+          code: 'INC-2026-0100',
+          title: 'Lỗi máy in',
+          description: 'Không in được',
+          priority: 'P1',
+          status: 'ASSIGNED',
+          createdAt: new Date(now.getTime() - 5 * 60_000),
+          resolvedAt: null,
+          closedAt: null,
+          category: { id: 'cat-1', name: 'Hardware' },
+          requester: { id: requester.id, fullName: requester.fullName },
+          assignee: { id: techId1, fullName: 'Tech One' },
+          ticketSla: {
+            policyRevision: 1,
+            responseTargetMinutes: 30,
+            resolutionTargetMinutes: 240,
+            responseDueAt: new Date(now.getTime() + 25 * 60_000),
+            resolutionDueAt: new Date(now.getTime() + 235 * 60_000),
+            firstResponseAt: null,
+            slaPolicy: { priority: 'P1' },
+          },
+        },
+      ]);
+      const count = vi.fn().mockResolvedValue(1);
+      const service = serviceWith({
+        ticket: { findMany, count },
+      });
+
+      const query = TicketQueryDto.validate({
+        scope: 'supervisor',
+        status: 'ASSIGNED',
+        priority: 'P1',
+        assigneeId: techId1,
+      });
+      const rows = await service.findAll(supervisor, query);
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { status: 'ASSIGNED', priority: 'P1', assigneeId: techId1 },
+        }),
+      );
+      expect(rows[0]).toMatchObject({
+        id: 't-sup-1',
+        sla: { overallStatus: 'ON_TRACK' },
+      });
+      expect(rows[0]).not.toHaveProperty('ticketSla');
+
+      await expect(service.countSupervisor(supervisor, query)).resolves.toEqual({
+        total: 1,
+      });
+
+      // Unassigned filter maps to assigneeId: null
+      const unassignedQuery = TicketQueryDto.validate({
+        scope: 'supervisor',
+        assigneeId: 'UNASSIGNED',
+        statusGroup: 'QUEUE',
+      });
+      await service.findAll(supervisor, unassignedQuery);
+      expect(findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: { assigneeId: null, status: { in: ['NEW', 'TRIAGED'] } },
+        }),
+      );
+    });
+
+    it('uses SQL SLA filtering for supervisor slaStatus queries and counts', async () => {
+      const now = new Date();
+      const queryRaw = vi
+        .fn()
+        .mockResolvedValueOnce([{ id: 't-breach' }])
+        .mockResolvedValueOnce([{ total: 1n }]);
+      const findMany = vi.fn().mockResolvedValue([
+        {
+          id: 't-breach',
+          code: 'INC-2026-0101',
+          title: 'Sự cố mạng',
+          description: 'Mất mạng toàn công ty',
+          priority: 'P1',
+          status: 'IN_PROGRESS',
+          createdAt: new Date(now.getTime() - 30 * 60_000),
+          resolvedAt: null,
+          closedAt: null,
+          category: { id: 'cat-1', name: 'Network' },
+          requester: { id: requester.id, fullName: requester.fullName },
+          assignee: { id: techId1, fullName: 'Tech One' },
+          ticketSla: {
+            policyRevision: 1,
+            responseTargetMinutes: 15,
+            resolutionTargetMinutes: 240,
+            responseDueAt: new Date(now.getTime() - 15 * 60_000),
+            resolutionDueAt: new Date(now.getTime() + 210 * 60_000),
+            firstResponseAt: null,
+            slaPolicy: { priority: 'P1' },
+          },
+        },
+      ]);
+      const service = serviceWith({
+        $queryRaw: queryRaw,
+        ticket: { findMany },
+      });
+      const query = TicketQueryDto.validate({
+        scope: 'supervisor',
+        slaStatus: 'BREACHED',
+        page: '1',
+        limit: '10',
+      });
+
+      const rows = await service.findAll(supervisor, query);
+      expect(rows.map((r) => r.id)).toEqual(['t-breach']);
+      expect(rows[0]).toMatchObject({ sla: { overallStatus: 'BREACHED' } });
+
+      await expect(service.countSupervisor(supervisor, query)).resolves.toEqual({
+        total: 1,
+      });
+    });
+
+    it('returns AuditLog entries for a ticket to Supervisor', async () => {
+      const auditLogs = [
+        {
+          id: 'audit-1',
+          action: 'TICKET_ASSIGNED',
+          entityType: 'TICKET',
+          entityId: 'ticket-1',
+          ticketId: 'ticket-1',
+          reason: 'Giao xử lý gấp',
+          beforeJson: '{"assigneeId":null}',
+          afterJson: '{"assigneeId":"tech-1"}',
+          createdAt: new Date(),
+          actor: { id: supervisor.id, fullName: supervisor.fullName, email: supervisor.email },
+          ticket: { id: 'ticket-1', code: 'INC-2026-0001', title: 'VPN' },
+        },
+      ];
+      const service = serviceWith({
+        ticket: { findFirst: vi.fn().mockResolvedValue({ id: 'ticket-1' }) },
+        auditLog: { findMany: vi.fn().mockResolvedValue(auditLogs) },
+      });
+
+      await expect(
+        service.getSupervisorTicketAuditLogs(supervisor, 'ticket-1'),
+      ).resolves.toEqual(auditLogs);
     });
   });
 });

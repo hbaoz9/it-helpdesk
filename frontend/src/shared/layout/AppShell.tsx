@@ -181,6 +181,8 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
         navigate(`/requester/tickets/${item.ticketId}`);
       } else if (workspace === 'technician') {
         navigate(`/technician/tickets/${item.ticketId}`);
+      } else if (workspace === 'supervisor') {
+        navigate(`/supervisor/dashboard?ticket=${encodeURIComponent(item.ticketId)}`);
       }
     }
   };
