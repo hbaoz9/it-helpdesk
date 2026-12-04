@@ -610,11 +610,15 @@ export class AssetsService {
     this.assertId(id);
     this.assertId(dto.userId);
     const recipient = await this.prisma.user.findFirst({
-      where: { id: dto.userId, active: true },
+      where: {
+        id: dto.userId,
+        active: true,
+        userRoles: { some: { role: { code: 'REQUESTER' } } },
+      },
       select: { id: true },
     });
     if (!recipient)
-      throw new BadRequestException('Assignment user is unavailable');
+      throw new BadRequestException('Assignment user must be an active requester');
     const asset = await this.requireAsset(id);
     if (asset.status !== 'AVAILABLE') {
       throw new ConflictException('Only available assets can be assigned');
@@ -676,7 +680,12 @@ export class AssetsService {
       });
       const assetChanged = await tx.asset.updateMany({
         where: { id, status: 'ASSIGNED', deletedAt: null },
-        data: { status: 'AVAILABLE' },
+        data: {
+          status: 'AVAILABLE',
+          ...(dto.conditionAtReturn
+            ? { condition: dto.conditionAtReturn }
+            : {}),
+        },
       });
       if (changed.count !== 1 || assetChanged.count !== 1) {
         throw new ConflictException('Assignment changed. Reload and try again');
@@ -686,7 +695,12 @@ export class AssetsService {
           assetId: id,
           actorId: user.id,
           action: 'RETURNED',
-          details: { assignmentId: assignment.id, userId: assignment.userId },
+          details: {
+            assignmentId: assignment.id,
+            userId: assignment.userId,
+            conditionAtReturn: dto.conditionAtReturn ?? null,
+            notes: dto.notes ?? null,
+          },
           createdAt: now,
         },
       });
@@ -833,6 +847,14 @@ export class AssetsService {
         'Completed or cancelled maintenance cannot be reopened',
       );
     }
+    if (
+      existing.status === 'IN_PROGRESS' &&
+      dto.status === 'SCHEDULED'
+    ) {
+      throw new ConflictException(
+        'In-progress maintenance cannot return to scheduled',
+      );
+    }
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
       const changed = await tx.assetMaintenance.updateMany({
@@ -919,6 +941,23 @@ export class AssetsService {
     return this.prisma.assetHistory.findMany({
       where: { assetId: id },
       include: { actor: { select: { id: true, fullName: true } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+  }
+
+  async relatedTickets(user: AuthenticatedUser, id: string) {
+    this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
+    this.assertId(id);
+    await this.requireAsset(id);
+    return this.prisma.ticket.findMany({
+      where: { assetId: id },
+      select: {
+        id: true,
+        code: true,
+        title: true,
+        status: true,
+        createdAt: true,
+      },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
   }

@@ -463,6 +463,14 @@ export interface AssetRecordReference {
   category?: { name: string };
 }
 
+export interface AssetTicketRecord {
+  id: string;
+  code: string;
+  title: string;
+  status: TicketStatus;
+  createdAt: string;
+}
+
 export interface AssetListResult {
   items: AssetRecord[];
   total: number;

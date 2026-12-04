@@ -50,6 +50,7 @@ import {
   getAssetDashboard,
   getAssetHistory,
   getAssetMaintenance,
+  getAssetTickets,
   getAssets,
   getMyAssignedAssets,
   returnAsset,
@@ -72,6 +73,7 @@ import type {
   AssetRecord,
   AssetRecordReference,
   AssetStatus,
+  AssetTicketRecord,
   MaintenanceStatus,
 } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/useAuth';
@@ -105,6 +107,12 @@ const maintenanceStatusLabels: Record<MaintenanceStatus, string> = {
   IN_PROGRESS: 'Đang thực hiện',
   COMPLETED: 'Hoàn tất',
   CANCELLED: 'Đã hủy',
+};
+const maintenanceStatusTransitions: Record<MaintenanceStatus, MaintenanceStatus[]> = {
+  SCHEDULED: ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'],
+  IN_PROGRESS: ['IN_PROGRESS', 'COMPLETED', 'CANCELLED'],
+  COMPLETED: ['COMPLETED'],
+  CANCELLED: ['CANCELLED'],
 };
 const maintenanceTypeLabels: Record<AssetMaintenanceType, string> = {
   REPAIR: 'Sửa chữa',
@@ -484,6 +492,7 @@ function AssetDetailDrawer({ assetId, open, onClose, isAdmin, onEdit, onChanged 
   const [selectedHistory, setSelectedHistory] = useState<AssetHistoryRecord | null>(null);
   const [maintenance, setMaintenance] = useState<AssetMaintenanceRecord[]>([]);
   const [assignments, setAssignments] = useState<AssetAssignmentRecord[]>([]);
+  const [tickets, setTickets] = useState<AssetTicketRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const canSeeAssignments = user?.roles.some((role) => role === 'SUPERVISOR' || role === 'ADMIN') ?? false;
@@ -495,12 +504,14 @@ function AssetDetailDrawer({ assetId, open, onClose, isAdmin, onEdit, onChanged 
         getAsset(assetId),
         getAssetHistory(assetId),
         getAssetMaintenance(assetId),
+        getAssetTickets(assetId),
         canSeeAssignments ? getAssetAssignments(assetId) : Promise.resolve([]),
       ]);
       setAsset(results[0]);
       setHistory(results[1]);
       setMaintenance(results[2]);
-      setAssignments(results[3]);
+      setTickets(results[3]);
+      setAssignments(results[4]);
       setError('');
     } catch (e) { setError(errorText(e, 'Không tải được chi tiết tài sản')); }
     finally { setLoading(false); }
@@ -563,6 +574,12 @@ function AssetDetailDrawer({ assetId, open, onClose, isAdmin, onEdit, onChanged 
           { title: 'Nội dung', dataIndex: 'title' },
           { title: 'Trạng thái', dataIndex: 'status', render: (value: MaintenanceStatus) => <Tag>{maintenanceStatusLabels[value]}</Tag> },
           { title: 'Ngày', render: (_, item) => dateText(item.scheduledAt ?? item.startDate) },
+        ]} /> },
+        { key: 'tickets', label: `Sự cố (${tickets.length})`, children: <Table size="small" rowKey="id" dataSource={tickets} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có sự cố liên quan' }} columns={[
+          { title: 'Mã yêu cầu', dataIndex: 'code' },
+          { title: 'Tiêu đề', dataIndex: 'title' },
+          { title: 'Trạng thái', dataIndex: 'status', render: (value: string) => value.replaceAll('_', ' ') },
+          { title: 'Ngày tạo', dataIndex: 'createdAt', render: historyDateTimeText },
         ]} /> },
         { key: 'history', label: `Lịch sử (${history.length})`, children: <Table size="small" rowKey="id" dataSource={history} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có lịch sử' }} columns={[
           { title: 'Sự kiện', dataIndex: 'type', render: (value: string) => historyActionLabel(value) },
@@ -933,7 +950,7 @@ export function AssetMaintenancePage() {
     <Modal title="Cập nhật công việc bảo trì" open={Boolean(editing)} onCancel={() => { setEditing(null); updateForm.resetFields(); }} footer={null} destroyOnHidden>
       <Form form={updateForm} layout="vertical" onFinish={submitUpdate}>
         <Form.Item name="status" label="Trạng thái" rules={[{ required: true }]}>
-          <Select options={(['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] as MaintenanceStatus[]).map((value) => ({ value, label: maintenanceStatusLabels[value] }))} />
+          <Select options={(editing ? maintenanceStatusTransitions[editing.status] : []).map((value) => ({ value, label: maintenanceStatusLabels[value] }))} />
         </Form.Item>
         <Form.Item name="description" label="Mô tả"><Input.TextArea rows={2} /></Form.Item>
         <Form.Item name="diagnosis" label="Chẩn đoán"><Input.TextArea rows={2} /></Form.Item>
