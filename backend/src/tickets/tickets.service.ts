@@ -488,6 +488,25 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
         where: { ticketId: id },
         data: { lastResolvedAt: now },
       });
+      const remoteSessionDelegate = (
+        tx as {
+          remoteSupportSession?: Prisma.TransactionClient['remoteSupportSession'];
+        }
+      ).remoteSupportSession;
+      if (remoteSessionDelegate) {
+        await remoteSessionDelegate.updateMany({
+          where: {
+            ticketId: id,
+            status: { in: ['REQUESTED', 'APPROVED', 'IN_PROGRESS'] },
+          },
+          data: {
+            status: 'CANCELLED',
+            endedAt: now,
+            cancelReason:
+              'Hủy tự động khi Ticket chuyển sang trạng thái Đã giải quyết (RESOLVED)',
+          },
+        });
+      }
       await tx.ticketActivity.create({
         data: {
           ticketId: id, actorId: user.id, type: 'STATUS', visibility: 'PUBLIC',
@@ -1056,6 +1075,26 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
 
       const isReassign =
         ticket.assignee !== null && ticket.assignee.id !== technician.id;
+      if (isReassign) {
+        const remoteSessionDelegate = (
+          tx as {
+            remoteSupportSession?: Prisma.TransactionClient['remoteSupportSession'];
+          }
+        ).remoteSupportSession;
+        if (remoteSessionDelegate) {
+          await remoteSessionDelegate.updateMany({
+            where: {
+              ticketId: id,
+              status: { in: ['REQUESTED', 'APPROVED', 'IN_PROGRESS'] },
+            },
+            data: {
+              status: 'CANCELLED',
+              endedAt: now,
+              cancelReason: `Hủy tự động do điều chuyển kỹ thuật viên (${ticket.assignee!.fullName} → ${technician.fullName})`,
+            },
+          });
+        }
+      }
       const baseNote = isReassign
         ? `Phân công lại kỹ thuật viên: ${ticket.assignee!.fullName} → ${technician.fullName}`
         : `Phân công kỹ thuật viên: ${technician.fullName}`;

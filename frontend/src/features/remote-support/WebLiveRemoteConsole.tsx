@@ -12,7 +12,7 @@ import {
   StopOutlined,
   WifiOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Input, Space, Tag, Typography, message } from 'antd';
+import { Alert, Button, Input, Popconfirm, Space, Tag, Typography, message } from 'antd';
 import {
   exchangeWebRtcSignal,
   getLiveSessionState,
@@ -975,9 +975,16 @@ export default function WebLiveRemoteConsole({
             Tùy chọn
           </Button>
           {onEnd && (
-            <Button danger onClick={onEnd}>
-              Kết thúc phiên
-            </Button>
+            <Popconfirm
+              title="Kết thúc phiên hỗ trợ từ xa?"
+              description="Luồng xem và điều khiển từ xa sẽ dừng ngay lập tức."
+              okText="Kết thúc"
+              cancelText="Hủy"
+              okButtonProps={{ danger: true }}
+              onConfirm={onEnd}
+            >
+              <Button danger>Kết thúc phiên</Button>
+            </Popconfirm>
           )}
         </Space>
       </Space>
