@@ -704,4 +704,66 @@ describe('Admin device verification', () => {
       }),
     );
   });
+
+  it('requires a revocation reason and cancels active remote sessions when revoking or locking a device', async () => {
+    expect(() =>
+      UpdateAdminDeviceDto.validate({
+        verificationStatus: 'REVOKED',
+        reason: 'ab',
+      }),
+    ).toThrow(BadRequestException);
+
+    const existing = {
+      id: 'device-verified-1',
+      label: 'Laptop Kế Toán',
+      active: true,
+      verificationStatus: 'VERIFIED',
+    };
+    const updated = {
+      ...existing,
+      verificationStatus: 'REVOKED',
+      owner: {
+        id: 'owner-id',
+        fullName: 'Requester',
+        email: 'requester@example.com',
+      },
+      _count: { remoteSessions: 1 },
+    };
+    const updateManySessions = vi.fn().mockResolvedValue({ count: 1 });
+    const auditCreate = vi.fn().mockResolvedValue({});
+    const prisma = {
+      userDevice: {
+        findUnique: vi.fn().mockResolvedValue(existing),
+        update: vi.fn().mockResolvedValue(updated),
+      },
+      remoteSupportSession: {
+        updateMany: updateManySessions,
+      },
+      auditLog: { create: auditCreate },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback(prisma),
+      ),
+    } as unknown as PrismaService;
+
+    const service = new AdminService(
+      prisma,
+      {} as AuthService,
+      {} as SessionService,
+    );
+    const dto = UpdateAdminDeviceDto.validate({
+      verificationStatus: 'REVOKED',
+      reason: 'Thu hồi xác minh do bàn giao lại thiết bị cho phòng IT',
+    });
+    const res = await service.updateDevice(actor, 'device-verified-1', dto);
+    expect(res.verificationStatus).toBe('REVOKED');
+    expect(updateManySessions).toHaveBeenCalledTimes(1);
+    expect(auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'ADMIN_DEVICE_UPDATED',
+          reason: dto.reason,
+        }),
+      }),
+    );
+  });
 });

@@ -306,6 +306,39 @@ export class AdminService {
 
       const previousRoles = existing.userRoles.map((ur) => ur.role.code);
       const nextRoles = user.userRoles.map((ur) => ur.role.code);
+      const technicianRoleRemoved =
+        previousRoles.includes('TECHNICIAN') &&
+        !nextRoles.includes('TECHNICIAN');
+
+      let cancelledRemoteSessions = 0;
+      const remoteSessionDelegate = (
+        tx as {
+          remoteSupportSession?: Prisma.TransactionClient['remoteSupportSession'];
+        }
+      ).remoteSupportSession;
+
+      if (
+        remoteSessionDelegate &&
+        (dto.active === false || technicianRoleRemoved)
+      ) {
+        const cancelled = await remoteSessionDelegate.updateMany({
+          where: {
+            status: { in: ['REQUESTED', 'APPROVED', 'IN_PROGRESS'] },
+            ...(dto.active === false
+              ? { OR: [{ requesterId: userId }, { technicianId: userId }] }
+              : { technicianId: userId }),
+          },
+          data: {
+            status: 'CANCELLED',
+            endedAt: new Date(),
+            cancelReason:
+              dto.active === false
+                ? 'Hủy tự động do tài khoản người tham gia bị vô hiệu hóa'
+                : 'Hủy tự động do thu hồi vai trò Kỹ thuật viên (TECHNICIAN)',
+          },
+        });
+        cancelledRemoteSessions = cancelled.count;
+      }
 
       await tx.auditLog.create({
         data: {
@@ -323,6 +356,9 @@ export class AdminService {
             active: user.active,
             roles: nextRoles,
             passwordChanged: Boolean(passwordHash),
+            ...(cancelledRemoteSessions > 0
+              ? { cancelledRemoteSessions }
+              : {}),
           }),
         },
       });
@@ -650,12 +686,20 @@ export class AdminService {
         },
       });
 
+      let cancelledActiveSessions = 0;
+      const remoteSessionDelegate = (
+        tx as {
+          remoteSupportSession?: Prisma.TransactionClient['remoteSupportSession'];
+        }
+      ).remoteSupportSession;
+
       if (
-        dto.active === false ||
-        (dto.verificationStatus !== undefined &&
-          dto.verificationStatus !== 'VERIFIED')
+        remoteSessionDelegate &&
+        (dto.active === false ||
+          (dto.verificationStatus !== undefined &&
+            dto.verificationStatus !== 'VERIFIED'))
       ) {
-        await tx.remoteSupportSession.updateMany({
+        const cancelled = await remoteSessionDelegate.updateMany({
           where: {
             deviceId: device.id,
             status: { in: ['REQUESTED', 'APPROVED', 'IN_PROGRESS'] },
@@ -668,6 +712,7 @@ export class AdminService {
               `Administrator updated device status (active: ${device.active}, verification: ${device.verificationStatus})`,
           },
         });
+        cancelledActiveSessions = cancelled.count;
       }
 
       await tx.auditLog.create({
@@ -688,6 +733,9 @@ export class AdminService {
             verificationStatus: device.verificationStatus,
             ...(dto.verificationStatus === 'VERIFIED'
               ? { verificationMethod: dto.verificationMethod, observedInPerson: true }
+              : {}),
+            ...(cancelledActiveSessions > 0
+              ? { cancelledActiveSessions }
               : {}),
           }),
         },
@@ -717,7 +765,10 @@ export class AdminService {
       where.entityType = query.entityType;
     }
     if (query.action) {
-      where.action = query.action;
+      where.action = {
+        contains: query.action,
+        mode: 'insensitive',
+      };
     }
 
     return this.prisma.auditLog.findMany({

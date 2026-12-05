@@ -25,6 +25,7 @@ import {
   Input,
   InputNumber,
   Modal,
+  Popconfirm,
   Row,
   Select,
   Space,
@@ -58,6 +59,7 @@ import type {
   AdminDeviceRecord,
   AdminSlaPolicyRecord,
   AdminUserRecord,
+  DeviceVerificationStatus,
   RoleCode,
   TicketPriority,
 } from '../../shared/api/types';
@@ -202,15 +204,44 @@ export default function AdminHomePage() {
   // Device verification state
   const [devices, setDevices] = useState<AdminDeviceRecord[]>([]);
   const [devicesLoading, setDevicesLoading] = useState(true);
+  const [deviceSearch, setDeviceSearch] = useState('');
+  const [deviceStatusFilter, setDeviceStatusFilter] = useState<
+    DeviceVerificationStatus | ''
+  >('');
+  const [deviceActiveFilter, setDeviceActiveFilter] = useState<
+    'true' | 'false' | ''
+  >('');
   const [verifyingDevice, setVerifyingDevice] =
+    useState<AdminDeviceRecord | null>(null);
+  const [revokingDevice, setRevokingDevice] =
     useState<AdminDeviceRecord | null>(null);
   const [verificationSubmitting, setVerificationSubmitting] = useState(false);
 
   // Audit Logs state
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogRecord[]>([]);
   const [auditLoading, setAuditLoading] = useState(true);
+  const [auditEntityFilter, setAuditEntityFilter] = useState('');
+  const [auditActionFilter, setAuditActionFilter] = useState('');
+  const [auditLimit, setAuditLimit] = useState<number>(80);
 
-  const [error, setError] = useState<string | null>(null);
+  const [sectionErrors, setSectionErrors] = useState<
+    Record<AdminSection, string | null>
+  >({
+    users: null,
+    categories: null,
+    sla: null,
+    devices: null,
+    audit: null,
+  });
+
+  const setTabError = useCallback(
+    (tab: AdminSection, messageText: string | null) => {
+      setSectionErrors((prev) =>
+        prev[tab] === messageText ? prev : { ...prev, [tab]: messageText },
+      );
+    },
+    [],
+  );
 
   // Modals state
   const [createUserOpen, setCreateUserOpen] = useState(false);
@@ -241,9 +272,10 @@ export default function AdminHomePage() {
         active: userActiveFilter,
       });
       setUsers(data);
-      setError(null);
+      setTabError('users', null);
     } catch (cause) {
-      setError(
+      setTabError(
+        'users',
         cause instanceof ApiError
           ? cause.message
           : 'Không thể tải danh sách tài khoản.',
@@ -251,7 +283,7 @@ export default function AdminHomePage() {
     } finally {
       setUsersLoading(false);
     }
-  }, [userSearch, userRoleFilter, userActiveFilter]);
+  }, [userSearch, userRoleFilter, userActiveFilter, setTabError]);
 
   const loadCategories = useCallback(async () => {
     setCategoriesLoading(true);
@@ -261,9 +293,10 @@ export default function AdminHomePage() {
         active: categoryActiveFilter,
       });
       setCategories(data);
-      setError(null);
+      setTabError('categories', null);
     } catch (cause) {
-      setError(
+      setTabError(
+        'categories',
         cause instanceof ApiError
           ? cause.message
           : 'Không thể tải danh mục sự cố.',
@@ -271,16 +304,17 @@ export default function AdminHomePage() {
     } finally {
       setCategoriesLoading(false);
     }
-  }, [categorySearch, categoryActiveFilter]);
+  }, [categorySearch, categoryActiveFilter, setTabError]);
 
   const loadSlaPolicies = useCallback(async () => {
     setSlaLoading(true);
     try {
       const data = await getAdminSlaPolicies();
       setSlaPolicies(data);
-      setError(null);
+      setTabError('sla', null);
     } catch (cause) {
-      setError(
+      setTabError(
+        'sla',
         cause instanceof ApiError
           ? cause.message
           : 'Không thể tải cấu hình SLA.',
@@ -288,7 +322,7 @@ export default function AdminHomePage() {
     } finally {
       setSlaLoading(false);
     }
-  }, []);
+  }, [setTabError]);
 
   useEffect(() => {
     let active = true;
@@ -300,12 +334,13 @@ export default function AdminHomePage() {
       .then((data) => {
         if (active) {
           setUsers(data);
-          setError(null);
+          setTabError('users', null);
         }
       })
       .catch((cause: unknown) => {
         if (active) {
-          setError(
+          setTabError(
+            'users',
             cause instanceof ApiError
               ? cause.message
               : 'Không thể tải danh sách tài khoản.',
@@ -318,7 +353,7 @@ export default function AdminHomePage() {
     return () => {
       active = false;
     };
-  }, [userSearch, userRoleFilter, userActiveFilter]);
+  }, [userSearch, userRoleFilter, userActiveFilter, setTabError]);
 
   useEffect(() => {
     let active = true;
@@ -329,12 +364,13 @@ export default function AdminHomePage() {
       .then((data) => {
         if (active) {
           setCategories(data);
-          setError(null);
+          setTabError('categories', null);
         }
       })
       .catch((cause: unknown) => {
         if (active) {
-          setError(
+          setTabError(
+            'categories',
             cause instanceof ApiError
               ? cause.message
               : 'Không thể tải danh mục sự cố.',
@@ -347,7 +383,7 @@ export default function AdminHomePage() {
     return () => {
       active = false;
     };
-  }, [categorySearch, categoryActiveFilter]);
+  }, [categorySearch, categoryActiveFilter, setTabError]);
 
   useEffect(() => {
     let active = true;
@@ -355,12 +391,13 @@ export default function AdminHomePage() {
       .then((data) => {
         if (active) {
           setSlaPolicies(data);
-          setError(null);
+          setTabError('sla', null);
         }
       })
       .catch((cause: unknown) => {
         if (active) {
-          setError(
+          setTabError(
+            'sla',
             cause instanceof ApiError
               ? cause.message
               : 'Không thể tải cấu hình SLA.',
@@ -373,52 +410,109 @@ export default function AdminHomePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [setTabError]);
 
   const loadDevices = useCallback(async () => {
     setDevicesLoading(true);
     try {
-      setDevices(await getAdminDevices());
-    } catch {
-      /* ignore */
+      const data = await getAdminDevices({
+        search: deviceSearch,
+        verificationStatus: deviceStatusFilter,
+        active: deviceActiveFilter,
+      });
+      setDevices(data);
+      setTabError('devices', null);
+    } catch (cause) {
+      setTabError(
+        'devices',
+        cause instanceof ApiError
+          ? cause.message
+          : 'Không thể tải danh sách thiết bị hỗ trợ.',
+      );
     } finally {
       setDevicesLoading(false);
     }
-  }, []);
+  }, [deviceSearch, deviceStatusFilter, deviceActiveFilter, setTabError]);
 
   const loadAuditLogs = useCallback(async () => {
     setAuditLoading(true);
     try {
-      const logs = await getAdminAuditLogs(undefined, 80);
+      const logs = await getAdminAuditLogs({
+        entityType: auditEntityFilter || undefined,
+        action: auditActionFilter || undefined,
+        limit: auditLimit,
+      });
       setAuditLogs(logs);
-    } catch {
-      /* ignore */
+      setTabError('audit', null);
+    } catch (cause) {
+      setTabError(
+        'audit',
+        cause instanceof ApiError
+          ? cause.message
+          : 'Không thể tải Nhật ký Audit Logs.',
+      );
     } finally {
       setAuditLoading(false);
     }
-  }, []);
+  }, [auditEntityFilter, auditActionFilter, auditLimit, setTabError]);
 
   useEffect(() => {
     let active = true;
-    Promise.all([getAdminDevices(), getAdminAuditLogs(undefined, 80)])
-      .then(([devList, logs]) => {
+    getAdminDevices({
+      search: deviceSearch,
+      verificationStatus: deviceStatusFilter,
+      active: deviceActiveFilter,
+    })
+      .then((devList) => {
         if (!active) return;
         setDevices(devList);
-        setAuditLogs(logs);
+        setTabError('devices', null);
       })
-      .catch(() => {
-        /* ignore */
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setTabError(
+          'devices',
+          cause instanceof ApiError
+            ? cause.message
+            : 'Không thể tải danh sách thiết bị hỗ trợ.',
+        );
       })
       .finally(() => {
-        if (active) {
-          setDevicesLoading(false);
-          setAuditLoading(false);
-        }
+        if (active) setDevicesLoading(false);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [deviceSearch, deviceStatusFilter, deviceActiveFilter, setTabError]);
+
+  useEffect(() => {
+    let active = true;
+    getAdminAuditLogs({
+      entityType: auditEntityFilter || undefined,
+      action: auditActionFilter || undefined,
+      limit: auditLimit,
+    })
+      .then((logs) => {
+        if (!active) return;
+        setAuditLogs(logs);
+        setTabError('audit', null);
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setTabError(
+          'audit',
+          cause instanceof ApiError
+            ? cause.message
+            : 'Không thể tải Nhật ký Audit Logs.',
+        );
+      })
+      .finally(() => {
+        if (active) setAuditLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [auditEntityFilter, auditActionFilter, auditLimit, setTabError]);
 
   const handleTabChange = (key: string) => {
     if (key === 'categories') {
@@ -693,24 +787,34 @@ export default function AdminHomePage() {
             >
               Phân quyền / Sửa
             </Button>
-            <Tooltip
-              title={
-                isSelf
-                  ? 'Không thể tự vô hiệu hóa tài khoản đang đăng nhập'
-                  : record.active
-                    ? 'Vô hiệu hóa tài khoản & thu hồi phiên'
-                    : 'Kích hoạt lại tài khoản'
-              }
-            >
-              <Button
-                size="small"
-                danger={record.active}
-                disabled={isSelf}
-                onClick={() => void handleToggleUserActive(record)}
+            {isSelf ? (
+              <Tooltip title="Không thể tự vô hiệu hóa tài khoản đang đăng nhập">
+                <Button size="small" danger disabled>
+                  Vô hiệu hóa
+                </Button>
+              </Tooltip>
+            ) : (
+              <Popconfirm
+                title={
+                  record.active
+                    ? `Vô hiệu hóa tài khoản ${record.email}?`
+                    : `Kích hoạt lại tài khoản ${record.email}?`
+                }
+                description={
+                  record.active
+                    ? 'Toàn bộ phiên đăng nhập và phiên hỗ trợ từ xa đang mở của tài khoản này sẽ bị thu hồi ngay lập tức.'
+                    : 'Cho phép người dùng đăng nhập lại vào hệ thống.'
+                }
+                okText="Xác nhận"
+                cancelText="Hủy"
+                okButtonProps={{ danger: record.active }}
+                onConfirm={() => void handleToggleUserActive(record)}
               >
-                {record.active ? 'Vô hiệu hóa' : 'Kích hoạt'}
-              </Button>
-            </Tooltip>
+                <Button size="small" danger={record.active}>
+                  {record.active ? 'Vô hiệu hóa' : 'Kích hoạt'}
+                </Button>
+              </Popconfirm>
+            )}
           </Space>
         );
       },
@@ -770,13 +874,26 @@ export default function AdminHomePage() {
           >
             Đổi tên
           </Button>
-          <Button
-            size="small"
-            danger={record.active}
-            onClick={() => void handleToggleCategoryActive(record)}
+          <Popconfirm
+            title={
+              record.active
+                ? `Ngưng sử dụng danh mục "${record.name}"?`
+                : `Kích hoạt lại danh mục "${record.name}"?`
+            }
+            description={
+              record.active
+                ? 'Danh mục sẽ ẩn khỏi biểu mẫu tạo Ticket mới nhưng vẫn giữ nguyên dữ liệu lịch sử.'
+                : 'Danh mục sẽ hiển thị lại trên biểu mẫu tạo Ticket mới.'
+            }
+            okText="Xác nhận"
+            cancelText="Hủy"
+            okButtonProps={{ danger: record.active }}
+            onConfirm={() => void handleToggleCategoryActive(record)}
           >
-            {record.active ? 'Vô hiệu hóa' : 'Kích hoạt'}
-          </Button>
+            <Button size="small" danger={record.active}>
+              {record.active ? 'Vô hiệu hóa' : 'Kích hoạt'}
+            </Button>
+          </Popconfirm>
         </Space>
       ),
     },
@@ -882,12 +999,26 @@ export default function AdminHomePage() {
         </div>
       </div>
 
-      {error && (
+      {sectionErrors[activeSection] && (
         <Alert
           type="error"
           showIcon
           message="Lỗi tải dữ liệu quản trị"
-          description={error}
+          description={sectionErrors[activeSection]}
+          action={
+            <Button
+              size="small"
+              onClick={() => {
+                if (activeSection === 'users') void loadUsers();
+                else if (activeSection === 'categories') void loadCategories();
+                else if (activeSection === 'sla') void loadSlaPolicies();
+                else if (activeSection === 'devices') void loadDevices();
+                else void loadAuditLogs();
+              }}
+            >
+              Thử lại
+            </Button>
+          }
         />
       )}
 
@@ -1136,13 +1267,45 @@ export default function AdminHomePage() {
                     style={{ marginBottom: 16 }}
                     message="Thiết bị tự đăng ký chưa được xác minh. Xác minh trực tiếp không xác nhận Remote Agent đã cài đặt."
                   />
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={() => void loadDevices()}
-                    style={{ marginBottom: 12 }}
-                  >
-                    Làm mới
-                  </Button>
+                  <div className="adm-toolbar">
+                    <div className="adm-filters">
+                      <Input
+                        allowClear
+                        prefix={<SearchOutlined />}
+                        placeholder="Tìm theo tên thiết bị, chủ sở hữu hoặc email..."
+                        value={deviceSearch}
+                        onChange={(e) => setDeviceSearch(e.target.value)}
+                        className="adm-search-input"
+                      />
+                      <Select<DeviceVerificationStatus | ''>
+                        value={deviceStatusFilter}
+                        onChange={(val) => setDeviceStatusFilter(val)}
+                        style={{ width: 195 }}
+                        options={[
+                          { value: '', label: 'Tất cả xác minh' },
+                          { value: 'PENDING', label: 'PENDING (Chờ xác minh)' },
+                          { value: 'VERIFIED', label: 'VERIFIED (Đã xác minh)' },
+                          { value: 'REVOKED', label: 'REVOKED (Đã thu hồi)' },
+                        ]}
+                      />
+                      <Select<'true' | 'false' | ''>
+                        value={deviceActiveFilter}
+                        onChange={(val) => setDeviceActiveFilter(val)}
+                        style={{ width: 175 }}
+                        options={[
+                          { value: '', label: 'Tất cả trạng thái' },
+                          { value: 'true', label: 'Đang hoạt động' },
+                          { value: 'false', label: 'Đã khóa' },
+                        ]}
+                      />
+                    </div>
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={() => void loadDevices()}
+                    >
+                      Làm mới
+                    </Button>
+                  </div>
                   <Table<AdminDeviceRecord>
                     rowKey="id"
                     loading={devicesLoading}
@@ -1180,7 +1343,9 @@ export default function AdminHomePage() {
                               color={
                                 item.verificationStatus === 'VERIFIED'
                                   ? 'green'
-                                  : 'orange'
+                                  : item.verificationStatus === 'REVOKED'
+                                    ? 'red'
+                                    : 'orange'
                               }
                             >
                               {item.verificationStatus}
@@ -1207,33 +1372,31 @@ export default function AdminHomePage() {
                               <Button
                                 size="small"
                                 danger
-                                onClick={() =>
-                                  void updateAdminDevice(item.id, {
-                                    verificationStatus: 'REVOKED',
-                                    reason:
-                                      'Administrator thu hồi xác minh thiết bị',
-                                  })
-                                    .then(() => {
-                                      void loadDevices();
-                                      void loadAuditLogs();
-                                    })
-                                    .catch((error: unknown) =>
-                                      messageApi.error(
-                                        error instanceof Error
-                                          ? error.message
-                                          : 'Không thể thu hồi',
-                                      ),
-                                    )
-                                }
+                                onClick={() => setRevokingDevice(item)}
                               >
                                 Thu hồi
                               </Button>
                             )}
-                            <Button
-                              size="small"
-                              onClick={() =>
+                            <Popconfirm
+                              title={
+                                item.active
+                                  ? `Khóa thiết bị "${item.label}"?`
+                                  : `Mở khóa thiết bị "${item.label}"?`
+                              }
+                              description={
+                                item.active
+                                  ? 'Mọi phiên hỗ trợ từ xa đang mở trên thiết bị này sẽ bị hủy ngay và ghi vào Audit Log.'
+                                  : 'Thiết bị sẽ hoạt động trở lại theo trạng thái xác minh hiện tại.'
+                              }
+                              okText="Xác nhận"
+                              cancelText="Hủy"
+                              okButtonProps={{ danger: item.active }}
+                              onConfirm={() =>
                                 void updateAdminDevice(item.id, {
                                   active: !item.active,
+                                  reason: item.active
+                                    ? `Administrator khóa thiết bị "${item.label}"`
+                                    : `Administrator mở khóa thiết bị "${item.label}"`,
                                 })
                                   .then(() => {
                                     void loadDevices();
@@ -1248,8 +1411,10 @@ export default function AdminHomePage() {
                                   )
                               }
                             >
-                              {item.active ? 'Khóa' : 'Mở khóa'}
-                            </Button>
+                              <Button size="small">
+                                {item.active ? 'Khóa' : 'Mở khóa'}
+                              </Button>
+                            </Popconfirm>
                           </Space>
                         ),
                       },
@@ -1267,14 +1432,45 @@ export default function AdminHomePage() {
               ),
               children: (
                 <div>
-                  <div
-                    className="adm-toolbar"
-                    style={{ justifyContent: 'space-between' }}
-                  >
-                    <Typography.Text type="secondary">
-                      Ghi nhận bất biến toàn bộ hành động quản trị tài khoản,
-                      SLA, đăng ký thiết bị và vòng đời phiên hỗ trợ từ xa.
-                    </Typography.Text>
+                  <div className="adm-toolbar">
+                    <div className="adm-filters">
+                      <Select<string>
+                        value={auditEntityFilter}
+                        onChange={(val) => setAuditEntityFilter(val)}
+                        style={{ width: 245 }}
+                        options={[
+                          { value: '', label: 'Tất cả đối tượng' },
+                          { value: 'USER', label: 'Tài khoản (USER)' },
+                          { value: 'CATEGORY', label: 'Danh mục (CATEGORY)' },
+                          { value: 'SLA_POLICY', label: 'Chính sách SLA' },
+                          { value: 'USER_DEVICE', label: 'Thiết bị hỗ trợ' },
+                          {
+                            value: 'REMOTE_SUPPORT_SESSION',
+                            label: 'Phiên hỗ trợ từ xa',
+                          },
+                          { value: 'TICKET', label: 'Ticket (TICKET)' },
+                        ]}
+                      />
+                      <Input
+                        allowClear
+                        prefix={<SearchOutlined />}
+                        placeholder="Lọc mã hành động (VD: REMOTE_, DEVICE, TICKET)..."
+                        value={auditActionFilter}
+                        onChange={(e) => setAuditActionFilter(e.target.value)}
+                        className="adm-search-input"
+                      />
+                      <Select<number>
+                        value={auditLimit}
+                        onChange={(val) => setAuditLimit(val)}
+                        style={{ width: 145 }}
+                        options={[
+                          { value: 50, label: '50 bản ghi' },
+                          { value: 80, label: '80 bản ghi' },
+                          { value: 150, label: '150 bản ghi' },
+                          { value: 200, label: '200 bản ghi' },
+                        ]}
+                      />
+                    </div>
                     <Button
                       icon={<ReloadOutlined />}
                       onClick={() => void loadAuditLogs()}
@@ -1360,6 +1556,18 @@ export default function AdminHomePage() {
                                 <strong>Lý do / Kết quả:</strong> {rec.reason}
                               </div>
                             )}
+                            {rec.beforeJson && (
+                              <code
+                                style={{
+                                  display: 'block',
+                                  whiteSpace: 'pre-wrap',
+                                  wordBreak: 'break-all',
+                                  color: '#64748b',
+                                }}
+                              >
+                                Trước: {rec.beforeJson}
+                              </code>
+                            )}
                             {rec.afterJson && (
                               <code
                                 style={{
@@ -1369,7 +1577,7 @@ export default function AdminHomePage() {
                                   color: '#334155',
                                 }}
                               >
-                                {rec.afterJson}
+                                Sau: {rec.afterJson}
                               </code>
                             )}
                           </div>
@@ -1547,6 +1755,75 @@ export default function AdminHomePage() {
           >
             Ghi nhận xác minh
           </Button>
+        </Form>
+      </Modal>
+
+      {/* Modal: Thu hồi xác minh thiết bị */}
+      <Modal
+        title={`Thu hồi xác minh thiết bị — ${revokingDevice?.label ?? ''}`}
+        open={Boolean(revokingDevice)}
+        onCancel={() => setRevokingDevice(null)}
+        footer={null}
+        destroyOnHidden
+      >
+        <Alert
+          type="error"
+          showIcon
+          message="Thu hồi xác minh sẽ chuyển thiết bị sang REVOKED, tự động hủy mọi phiên hỗ trợ đang mở trên thiết bị này và ghi nhận vào Audit Log."
+          style={{ marginBottom: 16 }}
+        />
+        <Form
+          layout="vertical"
+          onFinish={(values: { reason: string }) => {
+            if (!revokingDevice) return;
+            setVerificationSubmitting(true);
+            void updateAdminDevice(revokingDevice.id, {
+              verificationStatus: 'REVOKED',
+              reason: values.reason,
+            })
+              .then(() => {
+                messageApi.success('Đã thu hồi xác minh thiết bị.');
+                setRevokingDevice(null);
+                void loadDevices();
+                void loadAuditLogs();
+              })
+              .catch((error: unknown) =>
+                messageApi.error(
+                  error instanceof Error
+                    ? error.message
+                    : 'Không thể thu hồi xác minh',
+                ),
+              )
+              .finally(() => setVerificationSubmitting(false));
+          }}
+        >
+          <Form.Item
+            name="reason"
+            label="Lý do thu hồi xác minh (Ghi vào Audit Log)"
+            rules={[
+              {
+                required: true,
+                min: 5,
+                message: 'Vui lòng nhập lý do thu hồi tối thiểu 5 ký tự.',
+              },
+            ]}
+          >
+            <Input.TextArea
+              rows={3}
+              placeholder="Ví dụ: Thiết bị bàn giao lại cho kho IT / đổi người sử dụng..."
+            />
+          </Form.Item>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+            <Button onClick={() => setRevokingDevice(null)}>Hủy</Button>
+            <Button
+              type="primary"
+              danger
+              htmlType="submit"
+              loading={verificationSubmitting}
+            >
+              Xác nhận thu hồi
+            </Button>
+          </div>
         </Form>
       </Modal>
 

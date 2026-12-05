@@ -509,6 +509,13 @@ export class UpdateAdminDeviceDto {
       if (!dto.reason || dto.reason.length < 20) {
         throw new BadRequestException('Verification evidence must be at least 20 characters');
       }
+    } else if (
+      dto.verificationStatus === 'REVOKED' &&
+      (!dto.reason || dto.reason.length < 3)
+    ) {
+      throw new BadRequestException(
+        'Device revocation requires a reason of at least 3 characters',
+      );
     }
 
     if (!hasField) {

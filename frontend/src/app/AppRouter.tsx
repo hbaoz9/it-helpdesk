@@ -72,6 +72,7 @@ export default function AppRouter() {
       <Route path="categories" element={<AdminHomePage />} />
       <Route path="sla" element={<AdminHomePage />} />
       <Route path="devices" element={<AdminHomePage />} />
+      <Route path="rustdesk" element={<Navigate to="/admin/devices" replace />} />
       <Route path="audit" element={<AdminHomePage />} />
       <Route path="assets/dashboard" element={<AssetDashboardPage />} />
       <Route path="assets" element={<AssetInventoryPage />} />
