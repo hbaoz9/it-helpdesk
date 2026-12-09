@@ -11,6 +11,7 @@ import type {
   AssetRecord,
   AssetRecordReference,
   AssetStatus,
+  AssetTicketRecord,
   AssetTicketSearchRecord,
   MaintenanceStatus,
 } from './types';
@@ -390,6 +391,10 @@ export function updateAssetMaintenance(id: string, maintenanceId: string, input:
 
 export function getAssetHistory(id: string): Promise<AssetHistoryRecord[]> {
   return apiRequest<unknown[]>(`/assets/${encodeURIComponent(id)}/history`).then((items) => items.map(toHistoryRecord));
+}
+
+export function getAssetTickets(id: string): Promise<AssetTicketRecord[]> {
+  return apiRequest<AssetTicketRecord[]>(`/assets/${encodeURIComponent(id)}/tickets`);
 }
 
 export function getAllAssetHistory(): Promise<AssetHistoryRecord[]> {
