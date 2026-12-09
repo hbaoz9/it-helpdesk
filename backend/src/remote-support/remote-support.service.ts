@@ -319,6 +319,10 @@ export class RemoteSupportService {
       );
     }
 
+    if (dto.verificationStatus === 'VERIFIED' && !existing.active) {
+      throw new ConflictException('Inactive device cannot be verified');
+    }
+
     const result = await this.prisma.$transaction(async (tx) => {
       const device = await tx.userDevice.update({
         where: { id: deviceId },
@@ -1754,7 +1758,7 @@ export class RemoteSupportService {
         technicianId: true,
         status: true,
         approvalExpiresAt: true,
-        ticket: { select: { assigneeId: true } },
+        ticket: { select: { assigneeId: true, status: true } },
         device: {
           select: {
             id: true,
@@ -1784,8 +1788,21 @@ export class RemoteSupportService {
     }
 
     if (session.status !== 'APPROVED' && session.status !== 'IN_PROGRESS') {
+      this.clearLiveSessionState(session.id);
       throw new ConflictException(
         `Live web remote session is only available when status is APPROVED or IN_PROGRESS (current: ${session.status})`,
+      );
+    }
+
+    if (
+      session.ticket?.status &&
+      !['ASSIGNED', 'IN_PROGRESS', 'WAITING_REQUESTER'].includes(
+        session.ticket.status,
+      )
+    ) {
+      this.clearLiveSessionState(session.id);
+      throw new ConflictException(
+        'Ticket is no longer open for live remote support',
       );
     }
 

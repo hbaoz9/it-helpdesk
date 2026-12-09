@@ -1331,4 +1331,39 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
     expect(mockPrisma.notification.create).not.toHaveBeenCalled();
     expect(mockPrisma.auditLog.create).not.toHaveBeenCalled();
   });
+
+  it('blocks verifying inactive devices and purges live session state when ticket closes or session is cancelled', async () => {
+    mockPrisma.userDevice.findUnique.mockResolvedValueOnce({
+      id: DEVICE_ID,
+      ownerId: REQUESTER_A.id,
+      label: 'Locked Laptop',
+      active: false,
+      verificationStatus: 'PENDING',
+    });
+    await expect(
+      service.verifyDevice(
+        SUPERVISOR_USER,
+        DEVICE_ID,
+        VerifyDeviceDto.validate({
+          verificationStatus: 'VERIFIED',
+          verificationMethod: 'IN_PERSON',
+          reason: 'Đã kiểm tra trực tiếp thiết bị tại quầy hỗ trợ IT',
+        }),
+      ),
+    ).rejects.toThrow(ConflictException);
+
+    mockPrisma.remoteSupportSession.findUnique.mockResolvedValueOnce({
+      id: SESSION_ID,
+      ticketId: TICKET_ID,
+      requesterId: REQUESTER_A.id,
+      technicianId: TECH_ASSIGNED.id,
+      status: 'IN_PROGRESS',
+      approvalExpiresAt: new Date(Date.now() + 600_000),
+      ticket: { assigneeId: TECH_ASSIGNED.id, status: 'RESOLVED' },
+      device: { id: DEVICE_ID, active: true, verificationStatus: 'VERIFIED' },
+    });
+    await expect(
+      service.getLiveSessionState(REQUESTER_A, SESSION_ID),
+    ).rejects.toThrow(ConflictException);
+  });
 });

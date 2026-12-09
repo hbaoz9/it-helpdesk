@@ -7,6 +7,7 @@ import {
   Form,
   Input,
   Modal,
+  Popconfirm,
   Select,
   Space,
   Spin,
@@ -66,6 +67,10 @@ export default function TicketRemoteSupportPanel({
   const [finishSummary, setFinishSummary] = useState('');
   const [verifyId, setVerifyId] = useState<string | null>(null);
   const [verifyReason, setVerifyReason] = useState('');
+  const [revokeDeviceId, setRevokeDeviceId] = useState<string | null>(null);
+  const [revokeReason, setRevokeReason] = useState('');
+  const [supervisorCancelOpen, setSupervisorCancelOpen] = useState(false);
+  const [supervisorCancelReason, setSupervisorCancelReason] = useState('');
   const [form] = Form.useForm<{ label: string; osName?: string }>();
   const [messageApi, holder] = message.useMessage();
 
@@ -157,8 +162,7 @@ export default function TicketRemoteSupportPanel({
     'IN_PROGRESS',
     'WAITING_REQUESTER',
   ].includes(ticketStatus);
-  const canShare =
-    active?.status === 'APPROVED' || active?.status === 'IN_PROGRESS';
+  const canShare = active?.status === 'IN_PROGRESS';
 
   return (
     <Card
@@ -310,18 +314,25 @@ export default function TicketRemoteSupportPanel({
           />
         )}
         {mode === 'technician' && active?.status === 'APPROVED' && (
-          <Button
-            type="primary"
-            loading={busy}
-            onClick={() =>
-              void act(
-                () => startRemoteSession(active.id),
-                'Đã bắt đầu phiên hỗ trợ.',
-              )
-            }
-          >
-            Bắt đầu phiên
-          </Button>
+          <Space direction="vertical" size="small" style={{ width: '100%' }}>
+            <Alert
+              type="success"
+              showIcon
+              message="Người yêu cầu đã chấp thuận phiên hỗ trợ trên SmartDesk Remote Agent. Bấm Bắt đầu phiên để mở bảng kết nối trực tiếp."
+            />
+            <Button
+              type="primary"
+              loading={busy}
+              onClick={() =>
+                void act(
+                  () => startRemoteSession(active.id),
+                  'Đã bắt đầu phiên hỗ trợ.',
+                )
+              }
+            >
+              Bắt đầu phiên
+            </Button>
+          </Space>
         )}
         {active?.status === 'REQUESTED' && mode !== 'requester' && (
           <Alert
@@ -352,22 +363,40 @@ export default function TicketRemoteSupportPanel({
         )}
         {active && (!canShare || mode === 'supervisor') && (
           <Space wrap>
-            <Button
-              danger
-              disabled={busy}
-              onClick={() =>
-                void act(
-                  () =>
-                    cancelRemoteSession(
-                      active.id,
-                      'Kết thúc theo yêu cầu của người tham gia',
-                    ),
-                  'Đã hủy phiên hỗ trợ.',
-                )
-              }
-            >
-              Hủy phiên
-            </Button>
+            {mode === 'supervisor' ? (
+              <Button
+                danger
+                disabled={busy}
+                onClick={() => {
+                  setSupervisorCancelReason('');
+                  setSupervisorCancelOpen(true);
+                }}
+              >
+                Hủy phiên
+              </Button>
+            ) : (
+              <Popconfirm
+                title="Hủy phiên hỗ trợ từ xa đang mở?"
+                description="Phiên sẽ chuyển sang trạng thái Đã hủy và ghi vào lịch sử Ticket."
+                okText="Hủy phiên"
+                cancelText="Đóng"
+                okButtonProps={{ danger: true }}
+                onConfirm={() =>
+                  void act(
+                    () =>
+                      cancelRemoteSession(
+                        active.id,
+                        'Kết thúc theo yêu cầu của người tham gia',
+                      ),
+                    'Đã hủy phiên hỗ trợ.',
+                  )
+                }
+              >
+                <Button danger disabled={busy}>
+                  Hủy phiên
+                </Button>
+              </Popconfirm>
+            )}
           </Space>
         )}
         {!active && context.sessions[0] && (
@@ -381,15 +410,40 @@ export default function TicketRemoteSupportPanel({
           context.requesterDevices
             .filter(
               (device) =>
-                device.active && device.verificationStatus === 'PENDING',
+                device.active &&
+                (device.verificationStatus === 'PENDING' ||
+                  device.verificationStatus === 'REVOKED'),
             )
             .map((device) => (
               <Space key={device.id} wrap>
                 <Typography.Text>
-                  {device.label} · Chưa xác minh
+                  {device.label} ·{' '}
+                  {device.verificationStatus === 'REVOKED'
+                    ? 'Đã thu hồi'
+                    : 'Chưa xác minh'}
                 </Typography.Text>
                 <Button onClick={() => setVerifyId(device.id)}>
                   Xác minh trực tiếp
+                </Button>
+              </Space>
+            ))}
+        {mode === 'supervisor' &&
+          context.requesterDevices
+            .filter((device) => device.verificationStatus === 'VERIFIED')
+            .map((device) => (
+              <Space key={device.id} wrap>
+                <Typography.Text>
+                  {device.label} · Đã xác minh
+                </Typography.Text>
+                <Button
+                  size="small"
+                  danger
+                  onClick={() => {
+                    setRevokeReason('');
+                    setRevokeDeviceId(device.id);
+                  }}
+                >
+                  Thu hồi xác minh
                 </Button>
               </Space>
             ))}
@@ -519,6 +573,78 @@ export default function TicketRemoteSupportPanel({
           value={verifyReason}
           onChange={(event) => setVerifyReason(event.target.value)}
           placeholder="Ghi bằng chứng đối chiếu trực tiếp (ít nhất 20 ký tự)"
+        />
+      </Modal>
+      <Modal
+        title="Hủy phiên hỗ trợ từ xa (Supervisor)"
+        open={supervisorCancelOpen}
+        onCancel={() => setSupervisorCancelOpen(false)}
+        okText="Xác nhận hủy"
+        cancelText="Đóng"
+        okButtonProps={{
+          danger: true,
+          disabled: supervisorCancelReason.trim().length < 3,
+          loading: busy,
+        }}
+        onOk={() => {
+          if (!active) return;
+          void act(
+            () => cancelRemoteSession(active.id, supervisorCancelReason.trim()),
+            'Đã hủy phiên hỗ trợ.',
+          ).then((ok) => {
+            if (ok) {
+              setSupervisorCancelOpen(false);
+              setSupervisorCancelReason('');
+            }
+          });
+        }}
+      >
+        <Input.TextArea
+          rows={3}
+          value={supervisorCancelReason}
+          onChange={(event) => setSupervisorCancelReason(event.target.value)}
+          placeholder="Nhập lý do hủy phiên để ghi nhận Audit Log (tối thiểu 3 ký tự)"
+        />
+      </Modal>
+      <Modal
+        title="Thu hồi xác minh thiết bị"
+        open={Boolean(revokeDeviceId)}
+        onCancel={() => setRevokeDeviceId(null)}
+        okText="Thu hồi xác minh"
+        cancelText="Hủy"
+        okButtonProps={{
+          danger: true,
+          disabled: revokeReason.trim().length < 5,
+          loading: busy,
+        }}
+        onOk={() => {
+          if (!revokeDeviceId) return;
+          void act(
+            () =>
+              verifyRemoteDevice(revokeDeviceId, {
+                verificationStatus: 'REVOKED',
+                reason: revokeReason.trim(),
+              }),
+            'Đã thu hồi xác minh thiết bị và hủy các phiên đang mở.',
+          ).then((ok) => {
+            if (ok) {
+              setRevokeDeviceId(null);
+              setRevokeReason('');
+            }
+          });
+        }}
+      >
+        <Alert
+          type="error"
+          showIcon
+          message="Thu hồi xác minh sẽ chuyển thiết bị sang REVOKED, hủy ngay mọi phiên hỗ trợ đang mở trên thiết bị này và ghi vào Audit Log."
+        />
+        <Input.TextArea
+          style={{ marginTop: 12 }}
+          rows={3}
+          value={revokeReason}
+          onChange={(event) => setRevokeReason(event.target.value)}
+          placeholder="Ghi lý do thu hồi xác minh (tối thiểu 5 ký tự)"
         />
       </Modal>
     </Card>

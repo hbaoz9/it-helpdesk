@@ -203,13 +203,25 @@ export async function updateAdminDevice(
   return result.device;
 }
 
+export interface AdminAuditLogsFilter {
+  entityType?: string;
+  action?: string;
+  limit?: number;
+}
+
 export async function getAdminAuditLogs(
-  entityType?: string,
-  limit = 50,
+  filterOrEntityType?: AdminAuditLogsFilter | string,
+  limit = 80,
 ): Promise<AdminAuditLogRecord[]> {
+  const normalized: AdminAuditLogsFilter =
+    typeof filterOrEntityType === 'string'
+      ? { entityType: filterOrEntityType, limit }
+      : { limit, ...(filterOrEntityType ?? {}) };
+
   const query = buildQuery({
-    entityType,
-    limit: String(limit),
+    entityType: normalized.entityType,
+    action: normalized.action,
+    limit: String(normalized.limit ?? 80),
   });
   const result = await apiRequest<{ auditLogs: AdminAuditLogRecord[] }>(
     `/admin/audit-logs${query}`,
