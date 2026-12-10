@@ -1,14 +1,19 @@
 .smartdesk-shell { min-height: 100vh; background: #f5f7fb; }
-.smartdesk-sider { height: 100vh; position: sticky; top: 0; background: #fff !important; border-right: 1px solid #e5eaf2; overflow: hidden; }
-.smartdesk-sidebar { height: 100vh; min-height: 0; display: flex; flex-direction: column; padding: 22px 12px 16px; background: #fff; overflow-y: auto; }
-.smartdesk-brand { display: flex; align-items: center; gap: 11px; padding: 0 12px 32px; color: #172b4d; text-decoration: none; }
+.smartdesk-sider { height: 100vh; width: clamp(236px, 16.5vw, 272px) !important; min-width: clamp(236px, 16.5vw, 272px) !important; max-width: clamp(236px, 16.5vw, 272px) !important; flex: 0 0 clamp(236px, 16.5vw, 272px) !important; position: sticky; top: 0; background: #edf4ff !important; border-right: 1px solid #dbe6f6; overflow: hidden; }
+.smartdesk-sidebar { height: 100vh; min-height: 0; display: flex; flex-direction: column; padding: 20px 14px 16px; background-color: #edf4ff; background-size: cover; background-position: center bottom; background-repeat: no-repeat; overflow-y: auto; }
+.smartdesk-brand { display: flex; align-items: center; gap: 11px; padding: 2px 10px 26px; color: #172b4d; text-decoration: none; }
 .smartdesk-brand strong { display: block; font-size: 20px; line-height: 1.2; }
-.smartdesk-brand small { color: #71809a; font-size: 11px; }
-.smartdesk-logo { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; color: #fff; background: linear-gradient(135deg, #20bfe0, #2563eb); font-size: 20px; font-weight: 800; }
-.smartdesk-sidebar-label { padding: 14px 20px 8px; color: #8b99ae; font-size: 10px; font-weight: 700; letter-spacing: .09em; }
+.smartdesk-brand small { display: block; color: #64748b; font-size: 10px; font-weight: 600; letter-spacing: .05em; }
+.smartdesk-logo { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; color: #fff; background: linear-gradient(135deg, #1b78ff, #0866f5); box-shadow: 0 6px 14px rgba(8, 102, 245, .24); font-size: 20px; font-weight: 800; }
+.smartdesk-sidebar-label { padding: 12px 12px 8px; color: #64748b; font-size: 10px; font-weight: 700; letter-spacing: .08em; }
 .smartdesk-sidebar .ant-menu { border: 0 !important; background: transparent; }
-.smartdesk-sidebar .ant-menu-item { margin: 2px 0; width: 100%; font-weight: 600; }
-.smartdesk-sidebar .ant-menu-item-selected { background: #eaf1ff !important; }
+.smartdesk-sidebar .ant-menu-item-group-title { padding: 12px 12px 8px; color: #64748b; font-size: 10px; font-weight: 700; letter-spacing: .08em; }
+.smartdesk-sidebar .ant-menu-item { height: 42px; line-height: 42px; margin: 3px 0; width: 100%; padding-inline: 12px !important; border-radius: 10px; color: #172b4d; font-weight: 600; }
+.smartdesk-sidebar .ant-menu-item .anticon { color: #334155; font-size: 15px; }
+.smartdesk-sidebar .ant-menu-item:hover:not(.ant-menu-item-selected) { background: rgba(255, 255, 255, .52) !important; }
+.smartdesk-sidebar .ant-menu-item-selected { background: linear-gradient(90deg, rgba(169, 204, 254, .65) 0%, rgba(203, 224, 255, .48) 100%) !important; box-shadow: inset 0 0 0 1px rgba(147, 197, 253, .45); color: #0866f5 !important; }
+.smartdesk-sidebar .ant-menu-item-selected .anticon,
+.smartdesk-sidebar .ant-menu-item-selected a { color: #0866f5 !important; }
 .smartdesk-sidebar-spacer { flex: 1; }
 .smartdesk-sidebar-bottom { position: sticky; bottom: 0; margin-top: auto; border-top: 1px solid #e5eaf2; padding: 18px 12px 14px; background: #fff; color: #71809a; font-size: 12px; overflow-wrap: anywhere; }
 .smartdesk-main { min-width: 0; background: #f5f7fb; }
@@ -25,3 +30,175 @@
 .smartdesk-drawer .smartdesk-sidebar { min-height: calc(100vh - 56px); }
 @media (max-width: 900px) { .smartdesk-sider { display: none; } .smartdesk-menu-toggle { display: inline-flex; } .smartdesk-header { padding: 0 18px; } .smartdesk-content { padding: 20px 16px; } }
 @media (max-width: 600px) { .smartdesk-account > span:not(.ant-avatar) { display: none; } .smartdesk-header { height: 66px; } .smartdesk-breadcrumb { font-size: 11px; } }
+
+/* Requester content and header refinements matching the approved SmartDesk reference */
+.smartdesk-shell--requester {
+  background: #f8fafc;
+}
+.smartdesk-shell .smartdesk-brand strong {
+  color: #172b4d;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.smartdesk-nav-link {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.smartdesk-nav-link > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.smartdesk-nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(214, 232, 255, 0.92);
+  color: #0866f5;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+.smartdesk-nav-external {
+  color: #64748b;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+.smartdesk-sidebar-profile {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgba(22, 70, 184, 0.08);
+  z-index: 1;
+}
+.smartdesk-sidebar-profile-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  background: #eaf2ff;
+  color: #0866f5;
+  font-size: 13px;
+  font-weight: 700;
+}
+.smartdesk-sidebar-profile-info {
+  min-width: 0;
+  flex: 1;
+}
+.smartdesk-sidebar-profile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.smartdesk-sidebar-profile-top strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #172b4d;
+  font-size: 13px;
+  font-weight: 700;
+}
+.smartdesk-role-pill {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eaf2ff;
+  color: #0866f5;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.smartdesk-sidebar-profile-info small {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #64748b;
+  font-size: 11px;
+}
+.smartdesk-shell--requester .smartdesk-main {
+  background: #f8fafc;
+}
+.smartdesk-shell--requester .smartdesk-header {
+  height: 70px;
+  padding: 0 28px;
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
+}
+.smartdesk-shell--requester .smartdesk-header-left {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.smartdesk-shell--requester .smartdesk-header-actions {
+  flex: 0 0 auto;
+}
+.smartdesk-shell--requester .smartdesk-breadcrumb {
+  color: #64748b;
+  font-size: 13px;
+}
+.smartdesk-shell--requester .smartdesk-breadcrumb strong {
+  color: #172b4d;
+  font-weight: 700;
+}
+.smartdesk-shell--requester .smartdesk-account {
+  padding: 4px 8px;
+  border-radius: 999px;
+}
+.smartdesk-shell--requester .smartdesk-account .ant-avatar {
+  background: #e2e8f0;
+  color: #172b4d;
+  font-weight: 700;
+}
+.smartdesk-shell--requester .smartdesk-account > span {
+  color: #172b4d;
+  font-size: 13px;
+  font-weight: 600;
+}
+.smartdesk-account-chevron {
+  color: #64748b;
+  font-size: 11px;
+}
+.smartdesk-shell--requester .smartdesk-content {
+  max-width: 1360px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 22px 28px 48px;
+}
+@media (max-width: 900px) {
+  .smartdesk-shell--requester .smartdesk-header {
+    padding: 0 16px;
+  }
+  .smartdesk-shell--requester .smartdesk-content {
+    padding: 18px 16px 36px;
+  }
+}
+@media (max-width: 600px) {
+  .smartdesk-shell--requester .smartdesk-header {
+    height: 64px;
+  }
+  .smartdesk-shell--requester .smartdesk-account-chevron {
+    display: none;
+  }
+}

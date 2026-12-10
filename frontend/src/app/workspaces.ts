@@ -15,10 +15,9 @@ export const homePath = (roles: RoleCode[]): string =>
     .find(({ role }) => roles.includes(role))?.path ?? '/login';
 
 export const menu = [
-  { path: '/requester/ai', label: 'Trợ lý AI', workspace: 'requester' },
   { path: '/requester', label: 'Trang chủ', workspace: 'requester' },
-  { path: '/requester/assets', label: 'Tài sản của tôi', workspace: 'requester' },
   { path: '/requester/tickets', label: 'Yêu cầu của tôi', workspace: 'requester' },
+  { path: '/requester/assets', label: 'Tài sản của tôi', workspace: 'requester' },
   { path: '/requester/tickets/new', label: 'Tạo yêu cầu', workspace: 'requester' },
   { path: '/technician', label: 'Trang chủ kỹ thuật', workspace: 'technician' },
   { path: '/technician/tickets', label: 'Việc được giao', workspace: 'technician' },

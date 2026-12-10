@@ -21,9 +21,14 @@ export default function MyTicketsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
+  const requestedStatus = searchParams.get('status');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<'ALL' | TicketStatus>('ALL');
+  const [status, setStatus] = useState<'ALL' | TicketStatus>(() =>
+    requestedStatus && Object.hasOwn(STATUS_METADATA, requestedStatus)
+      ? requestedStatus as TicketStatus
+      : 'ALL',
+  );
   const [priority, setPriority] = useState<'ALL' | TicketPriority>('ALL');
   const [page, setPage] = useState(1);
   const [tickets, setTickets] = useState<TicketRecord[]>([]);
