@@ -5,13 +5,15 @@ import {
   BellOutlined,
   CheckOutlined,
   DesktopOutlined,
+  DownOutlined,
+  ExportOutlined,
   FileSearchOutlined,
   FileTextOutlined,
   HomeOutlined,
+  LaptopOutlined,
   LogoutOutlined,
   MenuOutlined,
-  PlusOutlined,
-  RobotOutlined,
+  PlusCircleOutlined,
   SettingOutlined,
   SwapOutlined,
   TeamOutlined,
@@ -39,6 +41,8 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '../api/remoteSupport';
+import { getMyAssignedAssets } from '../api/assets';
+import { getRequesterTicketCount } from '../api/tickets';
 import type { NotificationRecord } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { menu, workspaces } from '../../app/workspaces';
@@ -46,14 +50,16 @@ import type { Workspace } from '../../app/workspaces';
 import '../../features/requester/RequesterPage.css';
 import '../../styles/InternalWorkspace.css';
 import './AppShell.css';
+import AIChatWidget from '../../features/ai/AIChatWidget';
+import GlobalQuickSearch from './GlobalQuickSearch';
+import sidebarWaveBg from '../../assets/sidebar-wave.png';
 
 const { Sider, Header, Content } = Layout;
 const icons: Record<string, ReactNode> = {
   '/requester': <HomeOutlined />,
-  '/requester/ai': <RobotOutlined />,
   '/requester/tickets': <FileTextOutlined />,
-  '/requester/tickets/new': <PlusOutlined />,
-  '/requester/assets': <UnorderedListOutlined />,
+  '/requester/tickets/new': <PlusCircleOutlined />,
+  '/requester/assets': <LaptopOutlined />,
   '/technician': <HomeOutlined />,
   '/technician/tickets': <UnorderedListOutlined />,
   '/technician/assets/dashboard': <BarChartOutlined />,
@@ -82,6 +88,21 @@ const icons: Record<string, ReactNode> = {
   '/admin/asset-categories': <SettingOutlined />,
 };
 
+const workspaceProfileLabels: Record<Workspace, string> = {
+  requester: 'Requester',
+  technician: 'Technician',
+  supervisor: 'Coordinator',
+  admin: 'Administrator',
+};
+
+function getInitials(fullName?: string): string {
+  if (!fullName) return 'U';
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export default function AppShell({ workspace }: { workspace: Workspace }) {
   const { user, logout } = useAuth();
   const { pathname } = useLocation();
@@ -91,7 +112,13 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifTick, setNotifTick] = useState(0);
+  const [requesterNavCounts, setRequesterNavCounts] = useState<{
+    tickets: number | null;
+    assets: number | null;
+  }>({ tickets: null, assets: null });
   const [messageApi, contextHolder] = message.useMessage();
+
+  const isRequester = workspace === 'requester';
 
   const available = (Object.keys(workspaces) as Workspace[]).filter((key) =>
     user?.roles.includes(workspaces[key].role),
@@ -100,15 +127,35 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   const assetMenu = currentMenu.filter(
     (item) => item.path.includes('/assets') || item.path.includes('/asset-'),
   );
-  const menuItem = (item: (typeof currentMenu)[number]) => ({
-    key: item.path,
-    icon: icons[item.path],
-    label: (
-      <Link to={item.path} onClick={() => setMobileOpen(false)}>
-        {item.label}
-      </Link>
-    ),
-  });
+  const getRequesterBadge = (path: string) => {
+    if (!isRequester) return null;
+    if (path === '/requester/tickets' && requesterNavCounts.tickets !== null) {
+      return requesterNavCounts.tickets;
+    }
+    if (path === '/requester/assets' && requesterNavCounts.assets !== null) {
+      return requesterNavCounts.assets;
+    }
+    return null;
+  };
+  const menuItem = (item: (typeof currentMenu)[number]) => {
+    const badgeCount = getRequesterBadge(item.path);
+    return {
+      key: item.path,
+      icon: icons[item.path],
+      label: (
+        <Link
+          to={item.path}
+          className="smartdesk-nav-link"
+          onClick={() => setMobileOpen(false)}
+        >
+          <span>{item.label}</span>
+          {badgeCount !== null && (
+            <span className="smartdesk-nav-badge">{badgeCount}</span>
+          )}
+        </Link>
+      ),
+    };
+  };
   const menuItems: MenuProps['items'] =
     workspace === 'requester'
       ? currentMenu.map(menuItem)
@@ -137,6 +184,24 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
           : mostSpecific,
       undefined,
     );
+
+  useEffect(() => {
+    if (!user || !isRequester) return;
+    let active = true;
+    Promise.allSettled([
+      getRequesterTicketCount({ scope: 'requested' }),
+      getMyAssignedAssets(),
+    ]).then(([ticketCountRes, assetsRes]) => {
+      if (!active) return;
+      setRequesterNavCounts({
+        tickets: ticketCountRes.status === 'fulfilled' ? ticketCountRes.value : null,
+        assets: assetsRes.status === 'fulfilled' ? assetsRes.value.length : null,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [user, isRequester, pathname]);
 
   useEffect(() => {
     if (!user) return;
@@ -267,7 +332,10 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   );
 
   const sidebar = (
-    <div className="smartdesk-sidebar">
+    <div
+      className="smartdesk-sidebar"
+      style={{ backgroundImage: `url(${sidebarWaveBg})` }}
+    >
       <Link
         className="smartdesk-brand"
         to={workspaces[workspace].path}
@@ -297,13 +365,17 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
               .filter((key) => key !== workspace)
               .map((key) => ({
                 key,
-                icon: <SwapOutlined />,
+                icon: isRequester ? <SettingOutlined /> : <SwapOutlined />,
                 label: (
                   <Link
                     to={workspaces[key].path}
+                    className="smartdesk-nav-link"
                     onClick={() => setMobileOpen(false)}
                   >
-                    {workspaces[key].label}
+                    <span>{workspaces[key].label}</span>
+                    {isRequester && (
+                      <ExportOutlined className="smartdesk-nav-external" />
+                    )}
                   </Link>
                 ),
               }))}
@@ -311,14 +383,25 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
         </>
       )}
       <div className="smartdesk-sidebar-spacer" />
-      <div className="smartdesk-sidebar-bottom">{user?.email}</div>
+      <div className="smartdesk-sidebar-profile">
+        <div className="smartdesk-sidebar-profile-avatar">
+          {getInitials(user?.fullName)}
+        </div>
+        <div className="smartdesk-sidebar-profile-info">
+          <div className="smartdesk-sidebar-profile-top">
+            <strong>{user?.fullName ?? workspaces[workspace].label}</strong>
+            <span className="smartdesk-role-pill">{workspaceProfileLabels[workspace]}</span>
+          </div>
+          <small title={user?.email}>{user?.email}</small>
+        </div>
+      </div>
     </div>
   );
 
   return (
-    <Layout className="smartdesk-shell">
+    <Layout className={`smartdesk-shell${isRequester ? ' smartdesk-shell--requester' : ''}`}>
       {contextHolder}
-      <Sider width={236} className="smartdesk-sider">
+      <Sider width={272} className="smartdesk-sider">
         {sidebar}
       </Sider>
       <Drawer
@@ -346,6 +429,7 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
               <strong>{selected?.label ?? 'Chi tiết Ticket'}</strong>
             </span>
           </div>
+          {workspace === 'requester' && <GlobalQuickSearch />}
           <div className="smartdesk-header-actions">
             <Popover
               content={notificationContent}
@@ -380,10 +464,11 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
               }}
             >
               <Button type="text" className="smartdesk-account">
-                <Avatar size="small">
+                <Avatar size={isRequester ? 30 : 'small'}>
                   {user?.fullName.slice(0, 1).toUpperCase()}
                 </Avatar>
                 <span>{user?.fullName}</span>
+                {isRequester && <DownOutlined className="smartdesk-account-chevron" />}
               </Button>
             </Dropdown>
           </div>
@@ -392,6 +477,7 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
           <Outlet />
         </Content>
       </Layout>
+      {workspace === 'requester' && <AIChatWidget />}
     </Layout>
   );
 }

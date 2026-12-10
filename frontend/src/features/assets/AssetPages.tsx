@@ -34,7 +34,7 @@ import {
   SearchOutlined,
   StopOutlined,
 } from '@ant-design/icons';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   assignAsset,
   createAsset,
@@ -349,7 +349,9 @@ export function AssetDashboardPage() {
 
 export function MyAssignedAssetsPage() {
   const [assets, setAssets] = useState<AssetRecord[]>([]);
-  const [selectedAsset, setSelectedAsset] = useState<AssetRecord | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedAssetId = searchParams.get('asset');
+  const selectedAsset = assets.find((asset) => asset.id === selectedAssetId) ?? null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const load = useCallback(async () => {
@@ -366,13 +368,13 @@ export function MyAssignedAssetsPage() {
     { title: 'Thương hiệu / Model', render: (_, x) => [x.brand, x.model].filter(Boolean).join(' / ') || '—' },
     { title: 'Ngày cấp', render: (_, x) => dateText(x.currentAssignment?.assignedDate) },
     { title: 'Trạng thái', dataIndex: 'status', render: (v: AssetStatus) => <Tag color={statusColors[v]}>{statusLabels[v]}</Tag> },
-    { title: 'Thao tác', render: (_, asset) => <Button icon={<EyeOutlined />} onClick={() => setSelectedAsset(asset)}>Chi tiết</Button> },
+    { title: 'Thao tác', render: (_, asset) => <Button icon={<EyeOutlined />} onClick={() => setSearchParams((current) => { current.set('asset', asset.id); return current; })}>Chi tiết</Button> },
   ];
   return <div className="iw-stack">
     <PageHeader title="Tài sản của tôi" subtitle="Chỉ hiển thị tài sản đang được cấp cho tài khoản của bạn" actions={<Button icon={<ReloadOutlined />} onClick={() => void load()}>Làm mới</Button>} />
     {error && <Alert type="error" showIcon message="Không tải được danh sách" description={error} />}
     <Card><Table rowKey="id" columns={columns} dataSource={assets} loading={loading} locale={{ emptyText: 'Bạn chưa được cấp tài sản nào' }} pagination={{ pageSize: 10 }} /></Card>
-    <Drawer title={selectedAsset?.name ?? 'Chi tiết tài sản'} open={Boolean(selectedAsset)} onClose={() => setSelectedAsset(null)} width={520}>
+    <Drawer title={selectedAsset?.name ?? 'Chi tiết tài sản'} open={Boolean(selectedAsset)} onClose={() => setSearchParams((current) => { current.delete('asset'); return current; }, { replace: true })} width={520}>
       {selectedAsset && <Descriptions bordered column={1} size="small">
         <Descriptions.Item label="Mã tài sản">{selectedAsset.code}</Descriptions.Item>
         <Descriptions.Item label="Danh mục">{selectedAsset.category.name || '—'}</Descriptions.Item>

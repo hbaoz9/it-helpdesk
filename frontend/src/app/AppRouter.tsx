@@ -7,7 +7,6 @@ import RequesterHomePage from '../features/requester/RequesterHomePage';
 import MyTicketsPage from '../features/requester/MyTicketsPage';
 import RequesterTicketDetailPage from '../features/requester/RequesterTicketDetailPage';
 import CreateTicketPage from '../features/requester/CreateTicketPage';
-import AiAssistantPage from '../features/ai/AiAssistantPage';
 import TechnicianHomePage from '../features/technician/TechnicianHomePage';
 import AssignedTicketsPage from '../features/technician/AssignedTicketsPage';
 import TicketDetailPage from '../features/technician/TicketDetailPage';
@@ -43,7 +42,7 @@ export default function AppRouter() {
       <Route path="tickets" element={<MyTicketsPage />} />
       <Route path="tickets/new" element={<CreateTicketPage />} />
       <Route path="tickets/:id" element={<RequesterTicketDetailPage />} />
-      <Route path="ai" element={<AiAssistantPage />} />
+      <Route path="ai" element={<Navigate to="/requester" replace />} />
       <Route path="assets" element={<MyAssignedAssetsPage />} />
     </Route>
     <Route path="/technician" element={<RequireRole roles={['TECHNICIAN']}><AppShell workspace="technician" /></RequireRole>}>
