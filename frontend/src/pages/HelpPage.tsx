@@ -3,7 +3,6 @@ import {
   ArrowRightOutlined,
   BookOutlined,
   ClockCircleOutlined,
-  DesktopOutlined,
   QuestionCircleOutlined,
   SafetyCertificateOutlined,
   TeamOutlined,
