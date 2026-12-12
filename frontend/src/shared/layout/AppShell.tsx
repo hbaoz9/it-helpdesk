@@ -14,6 +14,7 @@ import {
   LogoutOutlined,
   MenuOutlined,
   PlusCircleOutlined,
+  QuestionCircleOutlined,
   SettingOutlined,
   SwapOutlined,
   TeamOutlined,
@@ -454,6 +455,11 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
                 items: [
                   { key: 'account', label: user?.email, disabled: true },
                   { type: 'divider' },
+                  {
+                    key: 'help',
+                    icon: <QuestionCircleOutlined />,
+                    label: <Link to="/huong-dan">Hướng dẫn sử dụng</Link>,
+                  },
                   {
                     key: 'logout',
                     icon: <LogoutOutlined />,
