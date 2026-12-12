@@ -322,12 +322,51 @@ export default function LandingSections({
 
   return (
     <>
-      {/* 6. FEATURES SECTION — ASYMMETRIC BENTO GRID */}
+      {/* 6. FEATURES SECTION — ASYMMETRIC BENTO GRID (SKY-AZURE WAVE THEME) */}
       <section
         className="sd-section sd-features-section"
         id="nang-luc"
         aria-labelledby="sd-features-title"
       >
+        <div className="sd-silk-wave-bg" aria-hidden="true">
+          <svg
+            viewBox="0 0 1440 560"
+            fill="none"
+            preserveAspectRatio="none"
+            className="sd-silk-wave-svg"
+          >
+            <defs>
+              <linearGradient id="sdFeatWaveA" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.1" />
+                <stop offset="55%" stopColor="#bfdafe" stopOpacity="0.48" />
+                <stop offset="100%" stopColor="#7eb8ff" stopOpacity="0.32" />
+              </linearGradient>
+              <linearGradient id="sdFeatWaveB" x1="100%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#9ecaff" stopOpacity="0.34" />
+                <stop offset="60%" stopColor="#dcebff" stopOpacity="0.5" />
+                <stop offset="100%" stopColor="#ffffff" stopOpacity="0.9" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M-80 120 C 310 -30, 740 310, 1520 90 L 1520 560 L -80 560 Z"
+              fill="url(#sdFeatWaveA)"
+            />
+            <path
+              d="M-80 120 C 310 -30, 740 310, 1520 90"
+              stroke="rgba(255, 255, 255, 0.92)"
+              strokeWidth="2"
+            />
+            <path
+              d="M-60 390 C 420 220, 920 520, 1500 310 L 1500 560 L -60 560 Z"
+              fill="url(#sdFeatWaveB)"
+            />
+            <path
+              d="M-60 390 C 420 220, 920 520, 1500 310"
+              stroke="rgba(255, 255, 255, 0.95)"
+              strokeWidth="2.2"
+            />
+          </svg>
+        </div>
         <div className="sd-container">
           <div className="sd-section-header">
             <span className="sd-eyebrow-badge">NĂNG LỰC CỐT LÕI</span>
@@ -375,16 +414,54 @@ export default function LandingSections({
         </div>
       </section>
 
-      {/* 7. WORKFLOW SECTION — ANIMATED LIVE PIPELINE RUNNER */}
+      {/* 7. WORKFLOW SECTION — ANIMATED LIVE PIPELINE RUNNER (SKY-AZURE WAVE STAGE) */}
       <section
         className="sd-section sd-workflow-section"
         id="quy-trinh"
         aria-labelledby="sd-workflow-title"
       >
-        <div className="sd-wf-bg-glow" aria-hidden="true" />
+        <div className="sd-wf-bg-glow" aria-hidden="true">
+          <svg
+            viewBox="0 0 1440 520"
+            fill="none"
+            preserveAspectRatio="none"
+            className="sd-silk-wave-svg"
+          >
+            <defs>
+              <linearGradient id="sdWfWaveA" x1="0%" y1="0%" x2="100%" y2="85%">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.82" />
+                <stop offset="48%" stopColor="#b4d5ff" stopOpacity="0.58" />
+                <stop offset="100%" stopColor="#5da6ff" stopOpacity="0.42" />
+              </linearGradient>
+              <linearGradient id="sdWfWaveB" x1="100%" y1="10%" x2="0%" y2="95%">
+                <stop offset="0%" stopColor="#6eb1ff" stopOpacity="0.36" />
+                <stop offset="52%" stopColor="#cfe5ff" stopOpacity="0.55" />
+                <stop offset="100%" stopColor="#ffffff" stopOpacity="0.92" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M-100 70 C 340 280, 860 -40, 1540 190 L 1540 520 L -100 520 Z"
+              fill="url(#sdWfWaveA)"
+            />
+            <path
+              d="M-100 70 C 340 280, 860 -40, 1540 190"
+              stroke="rgba(255, 255, 255, 0.95)"
+              strokeWidth="2.4"
+            />
+            <path
+              d="M-80 340 C 380 170, 960 460, 1520 260 L 1520 520 L -80 520 Z"
+              fill="url(#sdWfWaveB)"
+            />
+            <path
+              d="M-80 340 C 380 170, 960 460, 1520 260"
+              stroke="rgba(255, 255, 255, 0.96)"
+              strokeWidth="2.2"
+            />
+          </svg>
+        </div>
         <div className="sd-container sd-wf-container">
-          <div className="sd-section-header is-centered is-on-dark">
-            <span className="sd-eyebrow-badge is-dark">
+          <div className="sd-section-header is-centered">
+            <span className="sd-eyebrow-badge">
               QUY TRÌNH VẬN HÀNH CHUẨN HÓA
             </span>
             <h2 id="sd-workflow-title">
