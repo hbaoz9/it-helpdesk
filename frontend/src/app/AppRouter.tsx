@@ -3,6 +3,7 @@ import RequireRole from '../shared/auth/RequireRole';
 import AppShell from '../shared/layout/AppShell';
 import LoginPage from '../pages/LoginPage';
 import LandingPage from '../pages/LandingPage';
+import HelpPage from '../pages/HelpPage';
 import RequesterHomePage from '../features/requester/RequesterHomePage';
 import MyTicketsPage from '../features/requester/MyTicketsPage';
 import RequesterTicketDetailPage from '../features/requester/RequesterTicketDetailPage';
@@ -36,6 +37,7 @@ function EntryRoute() {
 export default function AppRouter() {
   return <BrowserRouter><Routes>
     <Route path="/" element={<LandingPage />} />
+    <Route path="/huong-dan" element={<HelpPage />} />
     <Route path="/login" element={<LoginPage />} />
     <Route path="/requester" element={<RequireRole roles={['REQUESTER']}><AppShell workspace="requester" /></RequireRole>}>
       <Route index element={<RequesterHomePage />} />
