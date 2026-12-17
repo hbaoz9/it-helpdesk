@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { HardwareSnapshot } from '../assets/HardwareSnapshot';
 import {
   Alert,
   Button,
@@ -385,7 +386,7 @@ export default function SupervisorWorkbenchDrawer({
               )}
             </Descriptions>
 
-            {ticket.asset && (
+            {ticket.asset && (<>
               <Descriptions
                 title="Tài sản liên quan"
                 style={{ marginTop: 16 }}
@@ -405,8 +406,12 @@ export default function SupervisorWorkbenchDrawer({
                 <Descriptions.Item label="Trạng thái">
                   {ticket.asset.status.replaceAll('_', ' ')}
                 </Descriptions.Item>
+                {(ticket.asset.manufacturer || ticket.asset.model) && <Descriptions.Item label="Hãng / Model (IT)">
+                  {[ticket.asset.manufacturer, ticket.asset.model].filter(Boolean).join(' / ')}
+                </Descriptions.Item>}
               </Descriptions>
-            )}
+              <HardwareSnapshot snapshot={ticket.asset.hardware ?? null} />
+            </>)}
 
             <Typography.Paragraph
               style={{

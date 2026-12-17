@@ -40,6 +40,20 @@ export interface Category {
   active: boolean;
 }
 
+export interface HardwareSnapshotRecord {
+  hostname?: string | null;
+  osName: string | null;
+  osVersion: string | null;
+  cpuModel: string | null;
+  logicalCpus: number | null;
+  ramBytes: string | null;
+  capacityBytes: string | null;
+  freeBytes: string | null;
+  manufacturer: string | null;
+  model: string | null;
+  receivedAt: string;
+}
+
 export interface TicketRecord {
   id: string;
   code: string;
@@ -54,6 +68,10 @@ export interface TicketRecord {
     category: { id: string; name: string; code?: string };
     location: string | null;
     status: AssetStatus;
+    manufacturer?: string | null;
+    model?: string | null;
+    condition?: AssetCondition;
+    hardware?: HardwareSnapshotRecord | null;
   } | null;
   impact: ImpactLevel;
   urgency: UrgencyLevel;
@@ -427,6 +445,7 @@ export interface AssetCategoryRecord {
 }
 
 export interface AssetRecord {
+  hasActiveMaintenance?: boolean;
   id: string;
   sharedReportable: boolean;
   code: string;
@@ -454,6 +473,8 @@ export interface AssetRecord {
   assignmentCount?: number;
   maintenanceCount?: number;
   ticketCount?: number;
+  recentIncidentCount?: number;
+  warrantyAttention?: 'expiring' | 'expired' | null;
 }
 
 export interface AssetRecordReference {

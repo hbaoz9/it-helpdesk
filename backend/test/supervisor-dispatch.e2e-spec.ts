@@ -226,6 +226,44 @@ describe('SUP-06 Supervisor Dispatch, Technician Visibility, Audit, Notification
         .query({ scope: 'requested', limit: 5 })
         .expect(403);
 
+      const viewQuery = {
+        scope: 'supervisor',
+        supervisorView: 'QUEUE',
+        categoryId: category.id,
+        search: category.name,
+      };
+      const queueResponse = await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets')
+        .set('x-test-user', supervisor.id)
+        .query({ ...viewQuery, page: 1, limit: 8 })
+        .expect(200);
+      expect(queueResponse.body.map((ticket: { id: string }) => ticket.id)).toEqual([created.id]);
+      await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets/supervisor/count')
+        .set('x-test-user', supervisor.id)
+        .query(viewQuery)
+        .expect(200, { total: 1 });
+      await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets')
+        .set('x-test-user', tech1.id)
+        .query(viewQuery)
+        .expect(403);
+      await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets/supervisor/count')
+        .set('x-test-user', requester.id)
+        .query(viewQuery)
+        .expect(403);
+      await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets/supervisor/count')
+        .set('x-test-user', supervisor.id)
+        .query({ ...viewQuery, scope: 'requested' })
+        .expect(400);
+      await request(apiApp.getHttpServer())
+        .get('/api/v1/tickets')
+        .set('x-test-user', supervisor.id)
+        .query({ ...viewQuery, status: 'CLOSED' })
+        .expect(400);
+
       const afterCreateDashboard =
         await ticketsService.getSupervisorDashboard(supervisor);
       expect(afterCreateDashboard.totalTickets).toBe(beforeDashboard.totalTickets + 1);

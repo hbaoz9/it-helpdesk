@@ -1,12 +1,6 @@
 import { Prisma } from '../generated/prisma/client.js';
-import type { TicketQueryDto, TicketStatusGroup } from './dto/ticket-query.dto.js';
-
-const STATUS_GROUP_VALUES: Record<TicketStatusGroup, string[]> = {
-  QUEUE: ['NEW', 'TRIAGED'],
-  IN_PROGRESS: ['ASSIGNED', 'IN_PROGRESS', 'WAITING_REQUESTER'],
-  RESOLVED: ['RESOLVED', 'CLOSED'],
-  OPEN: ['NEW', 'TRIAGED', 'ASSIGNED', 'IN_PROGRESS', 'WAITING_REQUESTER'],
-};
+import type { TicketQueryDto } from './dto/ticket-query.dto.js';
+import { escapeTicketSearch, getSupervisorQueryScope } from './supervisor-query-scope.js';
 
 function buildTicketSlaCte(
   conditions: Prisma.Sql[],
@@ -169,29 +163,34 @@ export function assignedSlaSummary(technicianId: string, now: Date) {
 
 function supervisorConditions(query: TicketQueryDto = {}): Prisma.Sql[] {
   const conditions: Prisma.Sql[] = [];
+  const scope = getSupervisorQueryScope(query);
   if (query.categoryId) conditions.push(Prisma.sql`t.category_id = ${query.categoryId}::uuid`);
-  if (query.status) {
-    conditions.push(Prisma.sql`t.status::text = ${query.status}`);
-  } else if (query.statusGroup) {
-    const allowed = STATUS_GROUP_VALUES[query.statusGroup];
+  if (scope.statuses) {
     conditions.push(
-      Prisma.sql`t.status::text IN (${Prisma.join(allowed.map((s) => Prisma.sql`${s}`), ', ')})`,
+      scope.statuses.length
+        ? Prisma.sql`t.status::text IN (${Prisma.join(scope.statuses, ', ')})`
+        : Prisma.sql`FALSE`,
     );
   }
   if (query.priority) conditions.push(Prisma.sql`t.priority::text = ${query.priority}`);
-  if (query.assigneeId === 'UNASSIGNED') {
+  if (scope.unassigned) {
     conditions.push(Prisma.sql`t.assignee_id IS NULL`);
   } else if (query.assigneeId) {
     conditions.push(Prisma.sql`t.assignee_id = ${query.assigneeId}::uuid`);
+  } else if (scope.anyAssigned) {
+    conditions.push(Prisma.sql`t.assignee_id IS NOT NULL`);
   }
   if (query.search) {
-    const search = `%${query.search.replace(/[\\%_]/g, '\\$&')}%`;
-    conditions.push(Prisma.sql`(
-      t.code ILIKE ${search} OR t.title ILIKE ${search}
-      OR t.description ILIKE ${search}
-      OR EXISTS (SELECT 1 FROM users u WHERE u.id = t.requester_id AND u.full_name ILIKE ${search})
-      OR EXISTS (SELECT 1 FROM users a WHERE a.id = t.assignee_id AND a.full_name ILIKE ${search})
-    )`);
+    const search = `%${escapeTicketSearch(query.search)}%`;
+    const fields = [
+      Prisma.sql`t.code ILIKE ${search}`,
+      Prisma.sql`t.title ILIKE ${search}`,
+      Prisma.sql`EXISTS (SELECT 1 FROM users u WHERE u.id = t.requester_id AND u.full_name ILIKE ${search})`,
+    ];
+    if (scope.searchCategory) fields.push(Prisma.sql`EXISTS (SELECT 1 FROM categories c WHERE c.id = t.category_id AND c.name ILIKE ${search})`);
+    if (scope.searchDescription) fields.push(Prisma.sql`t.description ILIKE ${search}`);
+    if (scope.searchAssignee) fields.push(Prisma.sql`EXISTS (SELECT 1 FROM users a WHERE a.id = t.assignee_id AND a.full_name ILIKE ${search})`);
+    conditions.push(Prisma.sql`(${Prisma.join(fields, ' OR ')})`);
   }
   return conditions;
 }
@@ -222,9 +221,10 @@ export function supervisorSlaPage(now: Date, query: TicketQueryDto) {
   const take = query.limit ?? 100;
   const matching = supervisorSlaMatching(query.slaStatus);
   const order =
-    query.slaStatus === 'ATTENTION' ||
+    !query.supervisorView &&
+    (query.slaStatus === 'ATTENTION' ||
     query.slaStatus === 'BREACHED' ||
-    query.slaStatus === 'AT_RISK'
+    query.slaStatus === 'AT_RISK')
       ? attentionOrderSql(now)
       : Prisma.sql`created_at DESC, id DESC`;
   return Prisma.sql`

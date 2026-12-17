@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { warrantyAttention, warrantyWindow } from './asset-attention.js';
 import {
   AssetQueryDto,
   AssetRecordsQueryDto,
@@ -229,14 +230,16 @@ describe('AssetsService', () => {
   });
 
   it('returns asset details with active assignment and record counts', async () => {
-    const findFirst = vi.fn().mockResolvedValue({ id: 'asset-id' });
+    const findFirst = vi.fn().mockResolvedValue({ id: 'asset-id', warrantyExpires: null });
+    const count = vi.fn().mockResolvedValue(3);
     const service = new AssetsService({
       asset: { findFirst },
+      ticket: { count },
     } as unknown as PrismaService);
 
     await expect(
       service.findOne({ ...requester, roles: ['TECHNICIAN'] }, '10000000-0000-4000-8000-000000000002'),
-    ).resolves.toEqual({ id: 'asset-id' });
+    ).resolves.toEqual({ id: 'asset-id', warrantyExpires: null, warrantyAttention: null, recentIncidentCount: 3 });
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -249,6 +252,31 @@ describe('AssetsService', () => {
         }),
       }),
     );
+    expect(count).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        assetId: '10000000-0000-4000-8000-000000000002',
+        type: 'INCIDENT',
+        status: { not: 'REJECTED' },
+        createdAt: { gte: expect.any(Date), lte: expect.any(Date) },
+      },
+    });
+    await expect(
+      service.findOne(requester, '10000000-0000-4000-8000-000000000002'),
+    ).rejects.toThrow(ForbiddenException);
+    expect(findFirst).toHaveBeenCalledTimes(1);
+    expect(count).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the warranty window on calendar dates, including both endpoints', () => {
+    const now = new Date(2026, 9, 20, 23, 30);
+    const { start, end } = warrantyWindow(now);
+    expect(start.toISOString()).toBe('2026-10-20T00:00:00.000Z');
+    expect(end.toISOString()).toBe('2026-11-19T00:00:00.000Z');
+    expect(warrantyAttention(new Date('2026-10-19'), now)).toBe('expired');
+    expect(warrantyAttention(start, now)).toBe('expiring');
+    expect(warrantyAttention(end, now)).toBe('expiring');
+    expect(warrantyAttention(new Date('2026-11-20'), now)).toBeNull();
+    expect(warrantyAttention(null, now)).toBeNull();
   });
 
   it('validates required fields and supports clearing nullable asset metadata', () => {
@@ -313,12 +341,14 @@ describe('AssetsService', () => {
     expect(
       UpdateMaintenanceDto.validate({
         status: 'COMPLETED',
+        conditionAfterMaintenance: 'GOOD',
         diagnosis: 'Battery no longer holds charge',
         resolution: 'Replaced battery',
         notes: 'Verified charging',
       }),
     ).toMatchObject({
       status: 'COMPLETED',
+      conditionAfterMaintenance: 'GOOD',
       diagnosis: 'Battery no longer holds charge',
       resolution: 'Replaced battery',
       notes: 'Verified charging',
@@ -330,19 +360,17 @@ describe('AssetsService', () => {
     const assetId = '10000000-0000-4000-8000-000000000002';
     const assignmentId = '10000000-0000-4000-8000-000000000003';
     const assignTx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ status: 'AVAILABLE', condition: 'GOOD' }]),
       asset: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       assetAssignment: {
+        findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn().mockResolvedValue({ id: assignmentId }),
       },
+      assetMaintenance: { findFirst: vi.fn().mockResolvedValue(null) },
       assetHistory: { create: vi.fn().mockResolvedValue({}) },
     };
     const assignPrisma = {
       user: { findFirst: vi.fn().mockResolvedValue({ id: requester.id }) },
-      asset: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({ id: assetId, status: 'AVAILABLE' }),
-      },
       $transaction: vi.fn(async (callback) => callback(assignTx)),
     };
     const assignService = new AssetsService(
@@ -365,26 +393,18 @@ describe('AssetsService', () => {
     );
 
     const returnTx = {
+      assetDeviceLink: { findFirst: vi.fn().mockResolvedValue(null) },
+      $queryRaw: vi.fn().mockResolvedValue([{ status: 'ASSIGNED' }]),
       asset: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       assetAssignment: {
+        findMany: vi.fn().mockResolvedValue([{ id: assignmentId, userId: requester.id }]),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({ id: assignmentId }),
       },
+      assetMaintenance: { findFirst: vi.fn().mockResolvedValue(null) },
       assetHistory: { create: vi.fn().mockResolvedValue({}) },
     };
     const returnPrisma = {
-      asset: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({ id: assetId, status: 'ASSIGNED' }),
-      },
-      assetAssignment: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: assignmentId,
-          assetId,
-          userId: requester.id,
-        }),
-      },
       $transaction: vi.fn(async (callback) => callback(returnTx)),
     };
     const returnService = new AssetsService(
@@ -441,14 +461,11 @@ describe('AssetsService', () => {
     const admin: AuthenticatedUser = { ...requester, roles: ['ADMIN'] };
     const assetId = '10000000-0000-4000-8000-000000000002';
     const tx = {
-      asset: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      $queryRaw: vi.fn().mockResolvedValue([{ status: 'ASSIGNED', condition: 'GOOD' }]),
       assetAssignment: { create: vi.fn() },
     };
     const service = new AssetsService({
       user: { findFirst: vi.fn().mockResolvedValue({ id: requester.id }) },
-      asset: {
-        findFirst: vi.fn().mockResolvedValue({ id: assetId, status: 'AVAILABLE' }),
-      },
       $transaction: vi.fn(async (callback) => callback(tx)),
     } as unknown as PrismaService);
 
@@ -472,6 +489,7 @@ describe('AssetsService', () => {
       roles: ['SUPERVISOR'],
     };
     const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ status: 'AVAILABLE' }]),
       assetMaintenance: {
         create: vi.fn().mockResolvedValue({ id: 'maintenance-id' }),
       },
@@ -479,11 +497,6 @@ describe('AssetsService', () => {
       assetHistory: { create: vi.fn().mockResolvedValue({}) },
     };
     const prisma = {
-      asset: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({ id: 'asset-id', status: 'AVAILABLE' }),
-      },
       $transaction: vi.fn(async (callback) => callback(tx)),
     };
     const service = new AssetsService(prisma as unknown as PrismaService);
@@ -521,21 +534,17 @@ describe('AssetsService', () => {
       }),
     );
     expect(tx.assetHistory.create).toHaveBeenCalledOnce();
-    expect(tx.asset.updateMany).toHaveBeenCalledWith({
-      where: { id: '10000000-0000-4000-8000-000000000002', status: 'AVAILABLE', deletedAt: null },
-      data: { status: 'UNDER_MAINTENANCE' },
-    });
+    expect(tx.asset.updateMany).not.toHaveBeenCalled();
   });
 
-  it('does not create maintenance after a competing assignment changes asset status', async () => {
+  it('does not schedule maintenance when the locked asset has been retired', async () => {
     const technician: AuthenticatedUser = { ...requester, roles: ['TECHNICIAN'] };
     const assetId = '10000000-0000-4000-8000-000000000002';
     const tx = {
-      asset: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      $queryRaw: vi.fn().mockResolvedValue([{ status: 'RETIRED' }]),
       assetMaintenance: { create: vi.fn() },
     };
     const service = new AssetsService({
-      asset: { findFirst: vi.fn().mockResolvedValue({ id: assetId, status: 'AVAILABLE' }) },
       $transaction: vi.fn(async (callback) => callback(tx)),
     } as unknown as PrismaService);
     await expect(service.createMaintenance(
@@ -560,16 +569,17 @@ describe('AssetsService', () => {
       updatedAt: new Date('2026-01-01T00:00:00Z'),
     };
     const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ status: 'UNDER_MAINTENANCE' }]),
+      assetAssignment: { findFirst: vi.fn().mockResolvedValue(null) },
       assetMaintenance: {
+        findFirst: vi.fn().mockResolvedValueOnce(existing).mockResolvedValueOnce(null),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({ ...existing, status: 'COMPLETED' }),
-        count: vi.fn().mockResolvedValue(0),
       },
-      asset: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      asset: { update: vi.fn().mockResolvedValue({}) },
       assetHistory: { create: vi.fn().mockResolvedValue({}) },
     };
     const prisma = {
-      assetMaintenance: { findFirst: vi.fn().mockResolvedValue(existing) },
       $transaction: vi.fn(async (callback) => callback(tx)),
     };
     const service = new AssetsService(prisma as unknown as PrismaService);
@@ -577,6 +587,7 @@ describe('AssetsService', () => {
     const maintenanceId = existing.id;
     const updateInput = UpdateMaintenanceDto.validate({
       status: 'COMPLETED',
+      conditionAfterMaintenance: 'GOOD',
       diagnosis: 'Battery fault',
       resolution: 'Replaced battery',
       notes: 'Tested successfully',
@@ -611,6 +622,9 @@ describe('AssetsService', () => {
       }),
     );
     expect(tx.assetHistory.create).toHaveBeenCalledOnce();
+    expect(tx.asset.update).toHaveBeenCalledWith({
+      where: { id: assetId }, data: { status: 'AVAILABLE', condition: 'GOOD' },
+    });
   });
 
   it('rejects regressive maintenance status transitions', async () => {
@@ -618,14 +632,17 @@ describe('AssetsService', () => {
       ...requester,
       roles: ['TECHNICIAN'],
     };
-    const transaction = vi.fn();
-    const service = new AssetsService({
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ status: 'UNDER_MAINTENANCE' }]),
       assetMaintenance: {
         findFirst: vi.fn().mockResolvedValue({
           id: '10000000-0000-4000-8000-000000000003',
           status: 'IN_PROGRESS',
         }),
       },
+    };
+    const transaction = vi.fn(async (callback) => callback(tx));
+    const service = new AssetsService({
       $transaction: transaction,
     } as unknown as PrismaService);
 
@@ -637,7 +654,7 @@ describe('AssetsService', () => {
         UpdateMaintenanceDto.validate({ status: 'SCHEDULED' }),
       ),
     ).rejects.toThrow(ConflictException);
-    expect(transaction).not.toHaveBeenCalled();
+    expect(transaction).toHaveBeenCalledOnce();
   });
 
   it('returns associated Ticket summaries only to internal asset roles', async () => {

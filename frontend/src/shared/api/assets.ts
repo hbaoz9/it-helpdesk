@@ -57,6 +57,7 @@ function toAssetRecord(value: unknown): AssetRecord {
   return {
     id: String(raw.id ?? ''),
     sharedReportable: raw.sharedReportable === true,
+    hasActiveMaintenance: Array.isArray(raw.maintenance) && raw.maintenance.length > 0,
     code: String(raw.assetTag ?? raw.code ?? '-'),
     name: String(raw.name ?? ''),
     categoryId: String(raw.categoryId ?? category.id ?? ''),
@@ -90,6 +91,10 @@ function toAssetRecord(value: unknown): AssetRecord {
     assignmentCount: typeof counts.assignments === 'number' ? counts.assignments : undefined,
     maintenanceCount: typeof counts.maintenance === 'number' ? counts.maintenance : undefined,
     ticketCount: typeof counts.tickets === 'number' ? counts.tickets : undefined,
+    recentIncidentCount: typeof raw.recentIncidentCount === 'number' ? raw.recentIncidentCount : undefined,
+    warrantyAttention: raw.warrantyAttention === 'expiring' || raw.warrantyAttention === 'expired'
+      ? raw.warrantyAttention
+      : null,
   };
 }
 
@@ -255,13 +260,52 @@ export function getAsset(id: string): Promise<AssetRecord> {
   return apiRequest(`/assets/${encodeURIComponent(id)}`).then(toAssetRecord);
 }
 
+export interface AssetDeviceLinkView {
+  assignmentId: string | null;
+  candidates: { id: string; label: string; osName: string | null }[];
+  link: {
+    id: string;
+    assignmentId: string;
+    status: 'LINKED' | 'ENDED';
+    device: { id: string; label: string };
+    confirmedAt: string;
+    confirmedBy: { id: string; fullName: string };
+    endedAt: string | null;
+    endReason: 'MANUAL' | 'ASSET_RETURNED' | 'DEVICE_DISABLED' | 'VERIFICATION_LOST' | 'DEVICE_ELIGIBILITY_CHANGED' | null;
+  } | null;
+}
+
+function assetDeviceLinkPath(assetId: string) {
+  return `/assets/${encodeURIComponent(assetId)}/device-link`;
+}
+
+export function getAssetDeviceLink(assetId: string, signal?: AbortSignal): Promise<AssetDeviceLinkView> {
+  return apiRequest(assetDeviceLinkPath(assetId), { signal });
+}
+
+export function confirmAssetDeviceLink(assetId: string, input: {
+  assignmentId: string; userDeviceId: string; expectedLinkId: string | null;
+}): Promise<NonNullable<AssetDeviceLinkView['link']>> {
+  return apiRequest(assetDeviceLinkPath(assetId), { method: 'POST', body: JSON.stringify(input) });
+}
+
+export function endAssetDeviceLink(assetId: string, linkId: string): Promise<{ ended: boolean }> {
+  return apiRequest(`${assetDeviceLinkPath(assetId)}/${encodeURIComponent(linkId)}`, { method: 'DELETE' });
+}
+
 export function getMyAssignedAssets(): Promise<AssetRecord[]> {
   return apiRequest<unknown[]>('/assets/my-assigned').then((items) => items.map(toAssetRecord));
 }
 
-export function searchAssetsForTicket(search = ''): Promise<AssetTicketSearchRecord[]> {
-  const query = search ? `?search=${encodeURIComponent(search)}` : '';
-  return apiRequest<unknown[]>(`/assets/search-for-ticket${query}`).then((items) => items.map((item) => {
+export function searchAssetsForTicket(
+  search = '',
+  { assetId, signal }: { assetId?: string; signal?: AbortSignal } = {},
+): Promise<AssetTicketSearchRecord[]> {
+  const params = new URLSearchParams();
+  if (search) params.set('search', search);
+  if (assetId) params.set('assetId', assetId);
+  const path = `/assets/search-for-ticket${params.size ? `?${params}` : ''}`;
+  return apiRequest<unknown[]>(path, { signal }).then((items) => items.map((item) => {
     const raw = asRecord(item);
     const category = asRecord(raw.category);
     return {
@@ -341,7 +385,7 @@ export function assignAsset(id: string, input: { userId: string; notes?: string;
   }).then(toAssignmentRecord);
 }
 
-export function returnAsset(id: string, input: { notes?: string; conditionAtReturn?: AssetCondition }): Promise<AssetAssignmentRecord> {
+export function returnAsset(id: string, input: { assignmentId?: string; notes?: string; conditionAtReturn: AssetCondition }): Promise<AssetAssignmentRecord> {
   return apiRequest(`/assets/${encodeURIComponent(id)}/return`, {
     method: 'POST',
     body: JSON.stringify(input),
@@ -375,6 +419,7 @@ export function createAssetMaintenance(id: string, input: {
 
 export function updateAssetMaintenance(id: string, maintenanceId: string, input: {
   status: MaintenanceStatus;
+  conditionAfterMaintenance?: AssetCondition;
   description?: string;
   diagnosis?: string;
   resolution?: string;

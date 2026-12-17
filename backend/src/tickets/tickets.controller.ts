@@ -76,7 +76,10 @@ export class TicketsController {
   ) {
     return this.ticketsService.countSupervisor(
       request.user,
-      TicketQueryDto.validate({ ...query, scope: 'supervisor' }),
+      TicketQueryDto.validate({
+        ...query,
+        scope: query.supervisorView === undefined ? 'supervisor' : (query.scope ?? 'supervisor'),
+      }),
     );
   }
 

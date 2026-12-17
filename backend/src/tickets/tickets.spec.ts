@@ -549,8 +549,9 @@ describe('TicketsModule', () => {
     });
 
     prismaMock.category = { findFirst: vi.fn().mockResolvedValue({ id: categoryId }) } as unknown as PrismaService['category'];
-    prismaMock.asset = { findFirst: vi.fn().mockResolvedValue({ id: assetId }) } as unknown as PrismaService['asset'];
     prismaMock.$transaction = vi.fn((callback) => callback({
+      $queryRaw: vi.fn().mockResolvedValue([{ id: assetId }]),
+      asset: { findFirst: vi.fn().mockResolvedValue({ id: assetId }) },
       ticket: { create }, slaPolicy: { findUnique },
     })) as unknown as PrismaService['$transaction'];
     const requester = {
@@ -589,7 +590,12 @@ describe('TicketsModule', () => {
       findFirst: vi.fn().mockResolvedValue({ id: categoryId }),
     } as unknown as PrismaService['category'];
     const findAsset = vi.fn().mockResolvedValue(null);
-    prismaMock.asset = { findFirst: findAsset } as unknown as PrismaService['asset'];
+    const create = vi.fn();
+    prismaMock.$transaction = vi.fn((callback) => callback({
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      asset: { findFirst: findAsset },
+      ticket: { create },
+    })) as unknown as PrismaService['$transaction'];
 
     await expect(
       ticketsService.create(
@@ -603,7 +609,10 @@ describe('TicketsModule', () => {
           urgency: 'MEDIUM',
         }),
       ),
-    ).rejects.toThrow(BadRequestException);
+    ).rejects.toMatchObject({
+      response: { statusCode: 400, code: 'TICKET_ASSET_UNAVAILABLE' },
+    });
+    expect(create).not.toHaveBeenCalled();
     expect(findAsset).toHaveBeenCalledWith({
       where: {
         id: assetId,

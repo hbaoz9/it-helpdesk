@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { HardwareSnapshot } from '../assets/HardwareSnapshot';
 import { Alert, Button, Descriptions, Input, Spin, Tag, Timeline, Typography } from 'antd';
 import { CheckOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -244,7 +245,11 @@ export default function TicketDetailPage() {
               <Descriptions.Item label="Danh mục">{ticket.asset.category.name}</Descriptions.Item>
               <Descriptions.Item label="Vị trí">{ticket.asset.location || '—'}</Descriptions.Item>
               <Descriptions.Item label="Trạng thái">{ticket.asset.status.replaceAll('_', ' ')}</Descriptions.Item>
+              {(ticket.asset.manufacturer || ticket.asset.model) && <Descriptions.Item label="Hãng / Model (IT)">
+                {[ticket.asset.manufacturer, ticket.asset.model].filter(Boolean).join(' / ')}
+              </Descriptions.Item>}
             </Descriptions>
+            <HardwareSnapshot snapshot={ticket.asset.hardware ?? null} />
           </section>}
 
           <div style={{ marginBottom: 16 }}>

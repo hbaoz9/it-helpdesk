@@ -1,4 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
+import {
+  getSupervisorQueryScope,
+  supervisorTicketViews,
+  type SupervisorTicketView,
+} from '../supervisor-query-scope.js';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -19,6 +24,7 @@ export class TicketQueryDto {
   categoryId?: string;
   status?: string;
   statusGroup?: TicketStatusGroup;
+  supervisorView?: SupervisorTicketView;
   priority?: string;
   assigneeId?: string;
   slaStatus?: TicketSlaFilter;
@@ -131,6 +137,23 @@ export class TicketQueryDto {
         );
       }
       dto.assigneeId = trimmed;
+    }
+
+    if (record.supervisorView !== undefined) {
+      const view = supervisorTicketViews.find((value) => value === record.supervisorView);
+      if (!view || dto.scope !== 'supervisor') {
+        throw new BadRequestException('supervisorView must be a valid Supervisor view and requires supervisor scope');
+      }
+      dto.supervisorView = view;
+      if (
+        (view === 'ASSIGNMENT_UNASSIGNED' && dto.assigneeId && dto.assigneeId !== 'UNASSIGNED') ||
+        (view === 'ASSIGNMENT_ASSIGNED' && dto.assigneeId === 'UNASSIGNED')
+      ) {
+        throw new BadRequestException('assigneeId conflicts with supervisorView');
+      }
+      if (getSupervisorQueryScope(dto).statuses?.length === 0) {
+        throw new BadRequestException('status and statusGroup must be compatible with supervisorView');
+      }
     }
 
     if (record.slaStatus !== undefined) {

@@ -2,14 +2,17 @@ const API_BASE_URL = '/api/v1';
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly code?: string;
 
   constructor(
     message: string,
     status: number,
+    code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    if (code !== undefined) this.code = code;
   }
 }
 
@@ -28,8 +31,12 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
+    let code: string | undefined;
     try {
       const body: unknown = await response.json();
+      if (body && typeof body === 'object' && 'code' in body && typeof body.code === 'string') {
+        code = body.code;
+      }
       if (
         body &&
         typeof body === 'object' &&
@@ -48,7 +55,7 @@ export async function apiRequest<T>(
     } catch {
       // Keep the HTTP status message when the server does not return JSON.
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, code);
   }
 
   if (response.status === 204) {

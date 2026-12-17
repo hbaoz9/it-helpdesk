@@ -156,6 +156,7 @@ export class AssetQueryDto {
   page = 1;
   limit = 50;
   search?: string;
+  assetId?: string;
   categoryId?: string;
   status?: (typeof ASSET_STATUSES)[number];
 
@@ -172,6 +173,7 @@ export class AssetQueryDto {
     dto.page = page;
     dto.limit = limit;
     dto.search = readString(record, 'search', false, 100);
+    dto.assetId = readUuid(record, 'assetId');
     dto.categoryId = readUuid(record, 'categoryId');
     if (record.status !== undefined) {
       if (
@@ -342,6 +344,23 @@ export class AssetStatusDto {
   }
 }
 
+export class ConfirmAssetDeviceLinkDto {
+  assignmentId!: string;
+  userDeviceId!: string;
+  expectedLinkId!: string | null;
+
+  static validate(input: unknown): ConfirmAssetDeviceLinkDto {
+    const record = recordOf(input, 'asset device link');
+    return {
+      assignmentId: readUuid(record, 'assignmentId', true)!.toLowerCase(),
+      userDeviceId: readUuid(record, 'userDeviceId', true)!.toLowerCase(),
+      expectedLinkId: record.expectedLinkId == null ? null : (
+        readUuid(record, 'expectedLinkId', true)!.toLowerCase()
+      ),
+    };
+  }
+}
+
 export class AssignAssetDto {
   userId!: string;
   notes?: string;
@@ -363,17 +382,20 @@ export class AssignAssetDto {
 
 export class ReturnAssetDto {
   notes?: string;
-  conditionAtReturn?: (typeof ASSET_CONDITIONS)[number];
+  assignmentId?: string;
+  conditionAtReturn!: (typeof ASSET_CONDITIONS)[number];
 
   static validate(input: unknown): ReturnAssetDto {
     const record = recordOf(input ?? {}, 'asset return');
     const dto = new ReturnAssetDto();
     dto.notes = readString(record, 'notes', false, 1000);
+    dto.assignmentId = readUuid(record, 'assignmentId');
     dto.conditionAtReturn = readEnum(
       record,
       'conditionAtReturn',
       ASSET_CONDITIONS,
-    );
+      true,
+    )!;
     return dto;
   }
 }
@@ -407,6 +429,7 @@ export class CreateMaintenanceDto {
 
 export class UpdateMaintenanceDto {
   status!: (typeof MAINTENANCE_STATUSES)[number];
+  conditionAfterMaintenance?: (typeof ASSET_CONDITIONS)[number];
   description?: string | null;
   diagnosis?: string | null;
   resolution?: string | null;
@@ -419,6 +442,15 @@ export class UpdateMaintenanceDto {
     const record = recordOf(input, 'maintenance');
     const dto = new UpdateMaintenanceDto();
     dto.status = readEnum(record, 'status', MAINTENANCE_STATUSES, true)!;
+    dto.conditionAfterMaintenance = readEnum(
+      record,
+      'conditionAfterMaintenance',
+      ASSET_CONDITIONS,
+      dto.status === 'COMPLETED',
+    );
+    if (dto.conditionAfterMaintenance && dto.status !== 'COMPLETED') {
+      throw new BadRequestException('Condition after maintenance is only recorded on completion');
+    }
     dto.description = readString(record, 'description', false, 4000, true);
     dto.diagnosis = readString(record, 'diagnosis', false, 4000, true);
     dto.resolution = readString(record, 'resolution', false, 4000, true);

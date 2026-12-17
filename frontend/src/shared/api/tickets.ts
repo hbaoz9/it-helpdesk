@@ -30,6 +30,7 @@ export interface TicketFilters {
   categoryId?: string;
   status?: TicketStatus;
   statusGroup?: TicketStatusGroup;
+  supervisorView?: 'QUEUE' | 'ASSIGNMENT_UNASSIGNED' | 'ASSIGNMENT_ASSIGNED';
   priority?: TicketRecord['priority'];
   assigneeId?: string;
   slaStatus?: SupervisorSlaFilter;

@@ -32,6 +32,7 @@ import type {
   TicketStatus,
 } from '../../shared/api/types';
 import WebLiveRemoteConsole from './WebLiveRemoteConsole';
+import { getRemoteSessionTransitionBlockReason } from './remoteTicketStatus';
 
 interface Props {
   ticketId: string;
@@ -155,13 +156,14 @@ export default function TicketRemoteSupportPanel({
   )
     ? deviceId
     : verified[0]?.id;
-  const openTicket = [
+  const canSetPreferredDevice = [
     'NEW',
     'TRIAGED',
     'ASSIGNED',
     'IN_PROGRESS',
     'WAITING_REQUESTER',
   ].includes(ticketStatus);
+  const transitionBlockReason = getRemoteSessionTransitionBlockReason(context.ticketStatus);
   const canShare = active?.status === 'IN_PROGRESS';
 
   return (
@@ -212,7 +214,7 @@ export default function TicketRemoteSupportPanel({
               <Button onClick={() => setDeviceModalOpen(true)}>
                 Đăng ký thiết bị
               </Button>
-              {!active && openTicket && verified.length > 0 && (
+              {!active && canSetPreferredDevice && verified.length > 0 && (
                 <>
                   <Select
                     style={{ minWidth: 220 }}
@@ -273,7 +275,10 @@ export default function TicketRemoteSupportPanel({
           </>
         )}
 
-        {mode === 'technician' && !active && openTicket && (
+        {mode === 'technician' && !active && transitionBlockReason && (
+          <Alert type="info" showIcon message={transitionBlockReason} />
+        )}
+        {mode === 'technician' && !active && !transitionBlockReason && (
           <Space wrap>
             <Select
               style={{ minWidth: 240 }}
@@ -318,10 +323,12 @@ export default function TicketRemoteSupportPanel({
             <Alert
               type="success"
               showIcon
-              message="Người yêu cầu đã chấp thuận phiên hỗ trợ trên SmartDesk Remote Agent. Bấm Bắt đầu phiên để mở bảng kết nối trực tiếp."
+              message="Người yêu cầu đã chấp thuận phiên hỗ trợ trên SmartDesk Remote Agent."
+              description={transitionBlockReason ?? 'Bấm Bắt đầu phiên để mở bảng kết nối trực tiếp.'}
             />
             <Button
               type="primary"
+              disabled={Boolean(transitionBlockReason)}
               loading={busy}
               onClick={() =>
                 void act(

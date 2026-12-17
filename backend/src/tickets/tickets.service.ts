@@ -20,12 +20,12 @@ import {
 } from '../generated/prisma/client.js';
 import { CategoriesService } from '../categories/categories.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { requesterTicketAssetScope } from '../assets/ticket-asset-scope.js';
+import { ticketHardware } from '../inventory/inventory.service.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import type { CreateTicketDto } from './dto/create-ticket.dto.js';
-import type {
-  TicketQueryDto,
-  TicketStatusGroup,
-} from './dto/ticket-query.dto.js';
+import type { TicketQueryDto } from './dto/ticket-query.dto.js';
+import { escapeTicketSearch, getSupervisorQueryScope } from './supervisor-query-scope.js';
 import type { TicketActionDto } from './dto/ticket-action.dto.js';
 import type { TicketCommentDto } from './dto/ticket-comment.dto.js';
 import type {
@@ -86,12 +86,6 @@ const OPEN_TICKET_STATUSES: TicketStatus[] = [
   'WAITING_REQUESTER',
 ];
 
-const SUPERVISOR_STATUS_GROUPS: Record<TicketStatusGroup, TicketStatus[]> = {
-  QUEUE: ['NEW', 'TRIAGED'],
-  IN_PROGRESS: ['ASSIGNED', 'IN_PROGRESS', 'WAITING_REQUESTER'],
-  RESOLVED: ['RESOLVED', 'CLOSED'],
-  OPEN: OPEN_TICKET_STATUSES,
-};
 import type { TicketTextActionDto } from './dto/ticket-text-action.dto.js';
 
 @Injectable()
@@ -230,7 +224,10 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
           ? { ticketSla: { include: { slaPolicy: { select: { priority: true } } } } }
           : {}),
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy:
+        query.scope === 'supervisor'
+          ? [{ createdAt: 'desc' }, { id: 'desc' }]
+          : { createdAt: 'desc' },
       // SLA status is computed from timestamps, so filter it before paginating.
       ...(!filterBySla ? { skip, take } : {}),
     });
@@ -313,6 +310,31 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     });
     if (!ticket) {
       throw new NotFoundException('Ticket not found');
+    }
+    const internalView = scope === 'assigned' || scope === 'supervisor' ||
+      (!scope && (user.roles.includes('SUPERVISOR') ||
+        (user.roles.includes('TECHNICIAN') && ticket.assigneeId === user.id)));
+    if (ticket.assetId && !internalView) {
+      const asset = await this.prisma.asset.findFirst({
+        where: { ...requesterTicketAssetScope(user.id), id: ticket.assetId },
+        select: {
+          id: true,
+          assetTag: true,
+          name: true,
+          status: true,
+          location: true,
+          manufacturer: true,
+          model: true,
+          condition: true,
+          category: { select: { id: true, name: true } },
+        },
+      });
+      const hardware = asset ? await ticketHardware(this.prisma, asset.id, ticket.requesterId, ticket.createdAt) : null;
+      return { ...ticket, asset: asset ? { ...asset, hardware } : null };
+    }
+    if (ticket.asset) {
+      const hardware = await ticketHardware(this.prisma, ticket.asset.id, ticket.requesterId, ticket.createdAt);
+      return { ...ticket, asset: { ...ticket.asset, hardware } };
     }
     return ticket;
   }
@@ -735,28 +757,31 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!category) {
       throw new BadRequestException('Category is unavailable');
     }
-    if (dto.assetId) {
-      const asset = await this.prisma.asset.findFirst({
-        where: {
-          id: dto.assetId,
-          deletedAt: null,
-          OR: [
-            { assignments: { some: { userId: user.id, returnedAt: null } } },
-            { sharedReportable: true, status: 'AVAILABLE' },
-          ],
-        },
-        select: { id: true },
-      });
-      if (!asset) {
-        throw new BadRequestException('Asset is unavailable');
-      }
-    }
-
     const impact = dto.impact as TicketImpact;
     const urgency = dto.urgency as TicketUrgency;
     const priority = this.calculatePriority(impact, urgency);
 
     return this.prisma.$transaction(async (tx) => {
+      if (dto.assetId) {
+        // Coordinate with the Asset lifecycle's row lock: a return must either
+        // finish before this permission check, or wait until the ticket is saved.
+        await tx.$queryRaw`
+          SELECT id FROM assets
+          WHERE id = ${dto.assetId}::uuid AND deleted_at IS NULL
+          FOR SHARE
+        `;
+        const asset = await tx.asset.findFirst({
+          where: { id: dto.assetId, ...requesterTicketAssetScope(user.id) },
+          select: { id: true },
+        });
+        if (!asset) {
+          throw new BadRequestException({
+            statusCode: 400,
+            message: 'Asset is unavailable',
+            code: 'TICKET_ASSET_UNAVAILABLE',
+          });
+        }
+      }
       const policy = await tx.slaPolicy.findUnique({ where: { priority } });
       if (
         !policy?.active ||
@@ -1622,25 +1647,33 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
 
   private buildSupervisorWhere(query: TicketQueryDto): Prisma.TicketWhereInput {
     const where: Prisma.TicketWhereInput = {};
+    const scope = getSupervisorQueryScope(query);
     if (query.categoryId) where.categoryId = query.categoryId;
     if (query.status) {
-      where.status = query.status as TicketStatus;
-    } else if (query.statusGroup) {
-      where.status = { in: SUPERVISOR_STATUS_GROUPS[query.statusGroup] };
+      where.status = scope.statuses?.length === 0 ? { in: [] } : query.status as TicketStatus;
+    } else if (scope.statuses) {
+      where.status = { in: scope.statuses };
     }
     if (query.priority) where.priority = query.priority as TicketPriority;
-    if (query.assigneeId === 'UNASSIGNED') {
+    if (scope.unassigned) {
       where.assigneeId = null;
     } else if (query.assigneeId) {
       where.assigneeId = query.assigneeId;
+    } else if (scope.anyAssigned) {
+      where.assigneeId = { not: null };
     }
     if (query.search) {
+      const text = {
+        contains: query.supervisorView ? escapeTicketSearch(query.search) : query.search,
+        mode: 'insensitive' as const,
+      };
       where.OR = [
-        { code: { contains: query.search, mode: 'insensitive' } },
-        { title: { contains: query.search, mode: 'insensitive' } },
-        { description: { contains: query.search, mode: 'insensitive' } },
-        { requester: { fullName: { contains: query.search, mode: 'insensitive' } } },
-        { assignee: { fullName: { contains: query.search, mode: 'insensitive' } } },
+        { code: text },
+        { title: text },
+        { requester: { fullName: text } },
+        ...(scope.searchCategory ? [{ category: { name: text } }] : []),
+        ...(scope.searchDescription ? [{ description: text }] : []),
+        ...(scope.searchAssignee ? [{ assignee: { fullName: text } }] : []),
       ];
     }
     return where;

@@ -3,11 +3,21 @@ import { Alert, Button, Card, Col, Descriptions, Result, Row, Spin, Tag, Typogra
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getRequesterTicket } from '../../shared/api/tickets';
-import type { TicketRecord } from '../../shared/api/types';
+import type { AssetCondition, AssetStatus, TicketRecord } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/useAuth';
 import { PRIORITY_METADATA, STATUS_METADATA } from './ticketMetadata';
 import RequesterTicketJourney from './RequesterTicketJourney';
 import TicketRemoteSupportPanel from '../remote-support/TicketRemoteSupportPanel';
+import { HardwareSnapshot } from '../assets/HardwareSnapshot';
+
+const assetConditions: Record<AssetCondition, string> = {
+  NEW: 'Mới', GOOD: 'Tốt', FAIR: 'Khá', POOR: 'Kém', DAMAGED: 'Hư hỏng',
+};
+
+const assetStatuses: Record<AssetStatus, string> = {
+  AVAILABLE: 'Khả dụng', ASSIGNED: 'Đang sử dụng', UNDER_MAINTENANCE: 'Đang bảo trì',
+  RETIRED: 'Ngừng sử dụng', DISPOSED: 'Đã thanh lý', LOST: 'Báo mất',
+};
 
 export default function RequesterTicketDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -38,6 +48,8 @@ export default function RequesterTicketDetailPage() {
 
   const status = STATUS_METADATA[ticket.status];
   const priority = PRIORITY_METADATA[ticket.priority];
+  const asset = ticket.asset;
+  const assetModel = [asset?.manufacturer, asset?.model].filter(Boolean).join(' / ');
   return <div className="requester-page">
     <div className="requester-heading">
       <div>
@@ -60,13 +72,19 @@ export default function RequesterTicketDetailPage() {
             <Descriptions.Item label="Tính khẩn cấp">{ticket.urgency}</Descriptions.Item>
             <Descriptions.Item label="Ngày tạo">{new Date(ticket.createdAt).toLocaleString('vi-VN')}</Descriptions.Item>
             <Descriptions.Item label="Cập nhật gần nhất">{new Date(ticket.updatedAt).toLocaleString('vi-VN')}</Descriptions.Item>
-            {ticket.asset && <>
-              <Descriptions.Item label="Tài sản liên quan">{ticket.asset.assetTag} · {ticket.asset.name}</Descriptions.Item>
-              <Descriptions.Item label="Danh mục">{ticket.asset.category.name}</Descriptions.Item>
-              <Descriptions.Item label="Vị trí">{ticket.asset.location || '—'}</Descriptions.Item>
-              <Descriptions.Item label="Trạng thái tài sản">{ticket.asset.status.replaceAll('_', ' ')}</Descriptions.Item>
+            {asset && <>
+              <Descriptions.Item label="Tài sản liên quan">{asset.assetTag} · {asset.name}</Descriptions.Item>
+              <Descriptions.Item label="Danh mục tài sản">{asset.category.name}</Descriptions.Item>
+              {assetModel && <Descriptions.Item label="Hãng / Model (IT)">{assetModel}</Descriptions.Item>}
+              {asset.location && <Descriptions.Item label="Vị trí tài sản">{asset.location}</Descriptions.Item>}
+              <Descriptions.Item label="Trạng thái tài sản">{assetStatuses[asset.status]}</Descriptions.Item>
+              {asset.condition && <Descriptions.Item label="Tình trạng tài sản">{assetConditions[asset.condition]}</Descriptions.Item>}
             </>}
+            {!asset && ticket.assetId && <Descriptions.Item label="Tài sản liên quan">
+              Tài sản đã liên kết không còn trong phạm vi xem của bạn.
+            </Descriptions.Item>}
           </Descriptions>
+          {asset && <HardwareSnapshot snapshot={asset.hardware ?? null} />}
           <Typography.Title level={5} style={{ marginTop: 24 }}>Mô tả vấn đề</Typography.Title>
           <Typography.Paragraph className="requester-description">{ticket.description}</Typography.Paragraph>
         </Card>
