@@ -22,10 +22,8 @@ import { CategoriesService } from '../categories/categories.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import type { CreateTicketDto } from './dto/create-ticket.dto.js';
-import type {
-  TicketQueryDto,
-  TicketStatusGroup,
-} from './dto/ticket-query.dto.js';
+import type { TicketQueryDto } from './dto/ticket-query.dto.js';
+import { escapeTicketSearch, getSupervisorQueryScope } from './supervisor-query-scope.js';
 import type { TicketActionDto } from './dto/ticket-action.dto.js';
 import type { TicketCommentDto } from './dto/ticket-comment.dto.js';
 import type {
@@ -86,12 +84,6 @@ const OPEN_TICKET_STATUSES: TicketStatus[] = [
   'WAITING_REQUESTER',
 ];
 
-const SUPERVISOR_STATUS_GROUPS: Record<TicketStatusGroup, TicketStatus[]> = {
-  QUEUE: ['NEW', 'TRIAGED'],
-  IN_PROGRESS: ['ASSIGNED', 'IN_PROGRESS', 'WAITING_REQUESTER'],
-  RESOLVED: ['RESOLVED', 'CLOSED'],
-  OPEN: OPEN_TICKET_STATUSES,
-};
 import type { TicketTextActionDto } from './dto/ticket-text-action.dto.js';
 
 @Injectable()
@@ -230,7 +222,10 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
           ? { ticketSla: { include: { slaPolicy: { select: { priority: true } } } } }
           : {}),
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy:
+        query.scope === 'supervisor'
+          ? [{ createdAt: 'desc' }, { id: 'desc' }]
+          : { createdAt: 'desc' },
       // SLA status is computed from timestamps, so filter it before paginating.
       ...(!filterBySla ? { skip, take } : {}),
     });
@@ -1622,25 +1617,33 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
 
   private buildSupervisorWhere(query: TicketQueryDto): Prisma.TicketWhereInput {
     const where: Prisma.TicketWhereInput = {};
+    const scope = getSupervisorQueryScope(query);
     if (query.categoryId) where.categoryId = query.categoryId;
     if (query.status) {
-      where.status = query.status as TicketStatus;
-    } else if (query.statusGroup) {
-      where.status = { in: SUPERVISOR_STATUS_GROUPS[query.statusGroup] };
+      where.status = scope.statuses?.length === 0 ? { in: [] } : query.status as TicketStatus;
+    } else if (scope.statuses) {
+      where.status = { in: scope.statuses };
     }
     if (query.priority) where.priority = query.priority as TicketPriority;
-    if (query.assigneeId === 'UNASSIGNED') {
+    if (scope.unassigned) {
       where.assigneeId = null;
     } else if (query.assigneeId) {
       where.assigneeId = query.assigneeId;
+    } else if (scope.anyAssigned) {
+      where.assigneeId = { not: null };
     }
     if (query.search) {
+      const text = {
+        contains: query.supervisorView ? escapeTicketSearch(query.search) : query.search,
+        mode: 'insensitive' as const,
+      };
       where.OR = [
-        { code: { contains: query.search, mode: 'insensitive' } },
-        { title: { contains: query.search, mode: 'insensitive' } },
-        { description: { contains: query.search, mode: 'insensitive' } },
-        { requester: { fullName: { contains: query.search, mode: 'insensitive' } } },
-        { assignee: { fullName: { contains: query.search, mode: 'insensitive' } } },
+        { code: text },
+        { title: text },
+        { requester: { fullName: text } },
+        ...(scope.searchCategory ? [{ category: { name: text } }] : []),
+        ...(scope.searchDescription ? [{ description: text }] : []),
+        ...(scope.searchAssignee ? [{ assignee: { fullName: text } }] : []),
       ];
     }
     return where;

@@ -15,7 +15,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import {
   getSupervisorTechnicians,
-  getTickets,
+  type TicketFilters,
 } from '../../shared/api/tickets';
 import type {
   SupervisorTechnicianSummary,
@@ -32,52 +32,20 @@ import {
   SUPERVISOR_STATUS_OPTIONS,
   type SupervisorSlaFilterOption,
   formatDateTimeVi,
-  isCompletedTicketStatus,
   isOpenTicketStatus,
   renderSupervisorSlaCell,
 } from './supervisorSla';
+import { useSupervisorTicketPage } from './useSupervisorTicketPage';
 import '../../styles/InternalWorkspace.css';
 
-function matchesSlaFilter(
-  ticket: TicketRecord,
-  filter: SupervisorSlaFilterOption,
-): boolean {
-  if (filter === 'ALL') return true;
-  if (filter === 'UNKNOWN') return !ticket.sla;
-  if (!ticket.sla) return false;
-  const isOpen = isOpenTicketStatus(ticket.status);
-  const isCompleted = isCompletedTicketStatus(ticket.status);
-  switch (filter) {
-    case 'ATTENTION':
-      return (
-        isOpen &&
-        (ticket.sla.overallStatus === 'AT_RISK' ||
-          ticket.sla.overallStatus === 'BREACHED')
-      );
-    case 'BREACHED':
-      return isOpen && ticket.sla.overallStatus === 'BREACHED';
-    case 'AT_RISK':
-      return isOpen && ticket.sla.overallStatus === 'AT_RISK';
-    case 'ON_TRACK':
-      return isOpen && ticket.sla.overallStatus === 'ON_TRACK';
-    case 'MET':
-      return isCompleted && ticket.sla.overallStatus === 'MET';
-    case 'COMPLETED_BREACHED':
-      return isCompleted && ticket.sla.overallStatus === 'BREACHED';
-    case 'EXCLUDED':
-      return ticket.sla.overallStatus === 'EXCLUDED';
-    default:
-      return true;
-  }
-}
-
 const AssignmentManagementPage = () => {
-  const [tickets, setTickets] = useState<TicketRecord[]>([]);
+  const [unassignedPage, setUnassignedPage] = useState(1);
+  const [assignedPage, setAssignedPage] = useState(1);
+  const [reload, setReload] = useState(0);
   const [technicians, setTechnicians] = useState<
     SupervisorTechnicianSummary[]
   >([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [techniciansError, setTechniciansError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | TicketStatus>('ALL');
   const [priorityFilter, setPriorityFilter] = useState<'ALL' | TicketPriority>(
@@ -87,57 +55,44 @@ const AssignmentManagementPage = () => {
   const [slaFilter, setSlaFilter] = useState<SupervisorSlaFilterOption>('ALL');
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
 
-  const loadAssignments = useCallback(() => {
-    setLoading(true);
-    Promise.all([
-      getTickets({ scope: 'supervisor', limit: 100 }),
-      getSupervisorTechnicians(),
-    ])
-      .then(([ticketList, techList]) => {
-        setTickets(ticketList);
-        setTechnicians(techList);
-        setError(null);
-      })
-      .catch((cause: unknown) => {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : 'Không tải được dữ liệu phân công',
-        );
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  }, []);
+  const loadAssignments = useCallback(() => setReload((value) => value + 1), []);
+  const resetPages = () => { setUnassignedPage(1); setAssignedPage(1); };
+  const changeAssignee = (value: string) => { setAssigneeFilter(value); resetPages(); };
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      getTickets({ scope: 'supervisor', limit: 100 }),
-      getSupervisorTechnicians(),
-    ])
-      .then(([ticketList, techList]) => {
-        if (!active) return;
-        setTickets(ticketList);
-        setTechnicians(techList);
-        setError(null);
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : 'Không tải được dữ liệu phân công',
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    getSupervisorTechnicians().then((techList) => {
+      if (!active) return;
+      setTechnicians(techList);
+      setTechniciansError(null);
+    }).catch((cause: unknown) => {
+      if (!active) return;
+      setTechniciansError(cause instanceof Error ? cause.message : 'Không tải được danh sách Kỹ thuật viên.');
+    });
+    return () => { active = false; };
+  }, [reload]);
+
+  const commonFilters = useMemo<TicketFilters>(() => ({
+    scope: 'supervisor',
+    status: statusFilter === 'ALL' ? undefined : statusFilter,
+    priority: priorityFilter === 'ALL' ? undefined : priorityFilter,
+    slaStatus: slaFilter === 'ALL' ? undefined : slaFilter,
+    search: searchQuery.trim() || undefined,
+  }), [statusFilter, priorityFilter, slaFilter, searchQuery]);
+  const showUnassigned = assigneeFilter === 'ALL' || assigneeFilter === 'UNASSIGNED';
+  const unassignedFilters = useMemo<TicketFilters | null>(() => (
+    showUnassigned && (statusFilter === 'ALL' || isOpenTicketStatus(statusFilter))
+      ? { ...commonFilters, supervisorView: 'ASSIGNMENT_UNASSIGNED' } : null
+  ), [commonFilters, showUnassigned, statusFilter]);
+  const assignedFilters = useMemo<TicketFilters | null>(() => (
+    assigneeFilter !== 'UNASSIGNED' ? {
+      ...commonFilters,
+      supervisorView: 'ASSIGNMENT_ASSIGNED',
+      assigneeId: assigneeFilter === 'ALL' ? undefined : assigneeFilter,
+    } : null
+  ), [commonFilters, assigneeFilter]);
+  const unassigned = useSupervisorTicketPage(unassignedFilters, unassignedPage, 6, reload, setUnassignedPage);
+  const assigned = useSupervisorTicketPage(assignedFilters, assignedPage, 8, reload, setAssignedPage);
 
   const hasFilters =
     searchQuery.trim() !== '' ||
@@ -147,6 +102,7 @@ const AssignmentManagementPage = () => {
     slaFilter !== 'ALL';
 
   const resetFilters = () => {
+    resetPages();
     setSearchQuery('');
     setStatusFilter('ALL');
     setPriorityFilter('ALL');
@@ -164,61 +120,6 @@ const AssignmentManagementPage = () => {
       })),
     ],
     [technicians],
-  );
-
-  const filteredTickets = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return tickets.filter((ticket) => {
-      if (statusFilter !== 'ALL' && ticket.status !== statusFilter) {
-        return false;
-      }
-      if (priorityFilter !== 'ALL' && ticket.priority !== priorityFilter) {
-        return false;
-      }
-      if (assigneeFilter === 'UNASSIGNED' && ticket.assignee !== null) {
-        return false;
-      }
-      if (
-        assigneeFilter !== 'ALL' &&
-        assigneeFilter !== 'UNASSIGNED' &&
-        ticket.assignee?.id !== assigneeFilter
-      ) {
-        return false;
-      }
-      if (!matchesSlaFilter(ticket, slaFilter)) {
-        return false;
-      }
-      if (
-        q &&
-        !ticket.code.toLowerCase().includes(q) &&
-        !ticket.title.toLowerCase().includes(q) &&
-        !ticket.category.name.toLowerCase().includes(q) &&
-        !ticket.requester.fullName.toLowerCase().includes(q) &&
-        !(ticket.assignee?.fullName.toLowerCase().includes(q) ?? false)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [
-    tickets,
-    statusFilter,
-    priorityFilter,
-    assigneeFilter,
-    slaFilter,
-    searchQuery,
-  ]);
-
-  const unassignedTickets = useMemo(
-    () =>
-      filteredTickets.filter(
-        (ticket) => !ticket.assignee && isOpenTicketStatus(ticket.status),
-      ),
-    [filteredTickets],
-  );
-  const assignedTickets = useMemo(
-    () => filteredTickets.filter((ticket) => Boolean(ticket.assignee)),
-    [filteredTickets],
   );
 
   const buildColumns = (isAssignedTable: boolean): ColumnsType<TicketRecord> => [
@@ -315,26 +216,11 @@ const AssignmentManagementPage = () => {
 
   return (
     <div className="iw-stack">
-      {error && (
-        <Alert
-          type="error"
-          showIcon
-          message="Không tải được dữ liệu phân công"
-          description={error}
-          action={
-            <Button size="small" onClick={loadAssignments}>
-              Thử lại
-            </Button>
-          }
-        />
+      {techniciansError && (
+        <Alert type="warning" showIcon message="Không tải được danh sách Kỹ thuật viên" description={techniciansError}
+          action={<Button size="small" onClick={loadAssignments}>Thử lại</Button>} />
       )}
-
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: 48 }}>
-          <Spin size="large" tip="Đang tải dữ liệu phân công..." />
-        </div>
-      ) : !error ? (
-        <>
+      <>
           {/* Thẻ tải công việc hiện tại của các Technician (nhấp để lọc nhanh theo người phụ trách) */}
           {technicians.length > 0 ? (
             <Row gutter={[16, 16]}>
@@ -348,11 +234,11 @@ const AssignmentManagementPage = () => {
                       role="button"
                       tabIndex={0}
                       onClick={() =>
-                        setAssigneeFilter(isSelected ? 'ALL' : tech.id)
+                        changeAssignee(isSelected ? 'ALL' : tech.id)
                       }
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
-                          setAssigneeFilter(isSelected ? 'ALL' : tech.id);
+                          changeAssignee(isSelected ? 'ALL' : tech.id);
                         }
                       }}
                     >
@@ -401,13 +287,13 @@ const AssignmentManagementPage = () => {
                 );
               })}
             </Row>
-          ) : (
+          ) : !techniciansError ? (
             <Alert
               type="info"
               showIcon
               message="Chưa có tài khoản Kỹ thuật viên nào đang hoạt động."
             />
-          )}
+          ) : null}
 
           {/* Bộ lọc phân công */}
           <div className="iw-card" style={{ paddingBottom: 16 }}>
@@ -432,9 +318,9 @@ const AssignmentManagementPage = () => {
               <Col xs={24} lg={6}>
                 <Input.Search
                   allowClear
-                  placeholder="Tìm mã Ticket, tiêu đề, người gửi, KTV..."
+                  placeholder="Tìm mã Ticket, tiêu đề, danh mục, người gửi, KTV..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => { setSearchQuery(e.target.value); resetPages(); }}
                 />
               </Col>
               <Col xs={24} sm={12} lg={4}>
@@ -442,7 +328,7 @@ const AssignmentManagementPage = () => {
                   style={{ width: '100%' }}
                   value={statusFilter}
                   options={SUPERVISOR_STATUS_OPTIONS}
-                  onChange={setStatusFilter}
+                  onChange={(value) => { setStatusFilter(value); resetPages(); }}
                 />
               </Col>
               <Col xs={24} sm={12} lg={4}>
@@ -450,7 +336,7 @@ const AssignmentManagementPage = () => {
                   style={{ width: '100%' }}
                   value={priorityFilter}
                   options={SUPERVISOR_PRIORITY_OPTIONS}
-                  onChange={setPriorityFilter}
+                  onChange={(value) => { setPriorityFilter(value); resetPages(); }}
                 />
               </Col>
               <Col xs={24} sm={12} lg={5}>
@@ -458,7 +344,7 @@ const AssignmentManagementPage = () => {
                   style={{ width: '100%' }}
                   value={assigneeFilter}
                   options={assigneeOptions}
-                  onChange={setAssigneeFilter}
+                  onChange={changeAssignee}
                 />
               </Col>
               <Col xs={24} sm={12} lg={5}>
@@ -466,18 +352,18 @@ const AssignmentManagementPage = () => {
                   style={{ width: '100%' }}
                   value={slaFilter}
                   options={SUPERVISOR_SLA_FILTER_OPTIONS}
-                  onChange={setSlaFilter}
+                  onChange={(value) => { setSlaFilter(value); resetPages(); }}
                 />
               </Col>
             </Row>
           </div>
 
-          {assigneeFilter === 'ALL' || assigneeFilter === 'UNASSIGNED' ? (
+          {showUnassigned ? (
             <div className="iw-card">
               <div className="iw-card-header">
                 <div>
                   <h2 className="iw-card-title">
-                    Ticket chưa phân công ({unassignedTickets.length})
+                    Ticket chưa phân công ({unassigned.loading || unassigned.error ? '—' : unassigned.total})
                   </h2>
                   <p className="iw-card-subtitle">
                     Các yêu cầu đang mở chờ người phụ trách (Ticket NEW cần được
@@ -486,24 +372,31 @@ const AssignmentManagementPage = () => {
                 </div>
               </div>
 
-              <Table<TicketRecord>
-                rowKey="id"
-                columns={buildColumns(false)}
-                dataSource={unassignedTickets}
-                pagination={{ pageSize: 6, showSizeChanger: false }}
-                scroll={{ x: 1180 }}
-                locale={{
-                  emptyText: hasFilters ? (
-                    <Empty description="Không có Ticket chưa phân công khớp bộ lọc">
-                      <Button size="small" onClick={resetFilters}>
-                        Xóa bộ lọc
-                      </Button>
-                    </Empty>
-                  ) : (
-                    <Empty description="Không có Ticket chưa phân công" />
-                  ),
-                }}
-              />
+              {unassigned.error ? (
+                <Alert type="error" showIcon message="Không tải được dữ liệu Ticket" description={unassigned.error}
+                  action={<Button size="small" onClick={loadAssignments}>Thử lại</Button>} />
+              ) : unassigned.loading ? (
+                <Spin aria-label="Đang tải dữ liệu Ticket" />
+              ) : (
+                <Table<TicketRecord>
+                  rowKey="id"
+                  columns={buildColumns(false)}
+                  dataSource={unassigned.rows}
+                  pagination={{ current: unassignedPage, pageSize: 6, total: unassigned.total, onChange: setUnassignedPage, showSizeChanger: false }}
+                  scroll={{ x: 1180 }}
+                  locale={{
+                    emptyText: hasFilters ? (
+                      <Empty description="Không có Ticket chưa phân công khớp bộ lọc">
+                        <Button size="small" onClick={resetFilters}>
+                          Xóa bộ lọc
+                        </Button>
+                      </Empty>
+                    ) : (
+                      <Empty description="Không có Ticket chưa phân công" />
+                    ),
+                  }}
+                />
+              )}
             </div>
           ) : null}
 
@@ -513,7 +406,7 @@ const AssignmentManagementPage = () => {
                 <div>
                   <h2 className="iw-card-title">
                     Ticket đã phân công &amp; Điều chuyển (
-                    {assignedTickets.length})
+                    {assigned.loading || assigned.error ? '—' : assigned.total})
                   </h2>
                   <p className="iw-card-subtitle">
                     Theo dõi Ticket đã giao cho Technician; chọn Phân công lại
@@ -522,28 +415,34 @@ const AssignmentManagementPage = () => {
                 </div>
               </div>
 
-              <Table<TicketRecord>
-                rowKey="id"
-                columns={buildColumns(true)}
-                dataSource={assignedTickets}
-                pagination={{ pageSize: 8, showSizeChanger: false }}
-                scroll={{ x: 1180 }}
-                locale={{
-                  emptyText: hasFilters ? (
-                    <Empty description="Không có Ticket đã phân công khớp bộ lọc">
-                      <Button size="small" onClick={resetFilters}>
-                        Xóa bộ lọc
-                      </Button>
-                    </Empty>
-                  ) : (
-                    <Empty description="Không có Ticket đã phân công" />
-                  ),
-                }}
-              />
+              {assigned.error ? (
+                <Alert type="error" showIcon message="Không tải được dữ liệu Ticket" description={assigned.error}
+                  action={<Button size="small" onClick={loadAssignments}>Thử lại</Button>} />
+              ) : assigned.loading ? (
+                <Spin aria-label="Đang tải dữ liệu Ticket" />
+              ) : (
+                <Table<TicketRecord>
+                  rowKey="id"
+                  columns={buildColumns(true)}
+                  dataSource={assigned.rows}
+                  pagination={{ current: assignedPage, pageSize: 8, total: assigned.total, onChange: setAssignedPage, showSizeChanger: false }}
+                  scroll={{ x: 1180 }}
+                  locale={{
+                    emptyText: hasFilters ? (
+                      <Empty description="Không có Ticket đã phân công khớp bộ lọc">
+                        <Button size="small" onClick={resetFilters}>
+                          Xóa bộ lọc
+                        </Button>
+                      </Empty>
+                    ) : (
+                      <Empty description="Không có Ticket đã phân công" />
+                    ),
+                  }}
+                />
+              )}
             </div>
           ) : null}
-        </>
-      ) : null}
+      </>
 
       <SupervisorWorkbenchDrawer
         ticketId={selectedTicketId}

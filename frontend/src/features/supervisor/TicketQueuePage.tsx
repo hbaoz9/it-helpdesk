@@ -15,7 +15,8 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import {
   getSupervisorTechnicians,
-  getTickets,
+  getSupervisorTicketCount,
+  type TicketFilters,
 } from '../../shared/api/tickets';
 import type {
   SupervisorTechnicianSummary,
@@ -30,6 +31,7 @@ import {
   formatDateTimeVi,
   renderSupervisorSlaCell,
 } from './supervisorSla';
+import { useSupervisorTicketPage } from './useSupervisorTicketPage';
 import '../../styles/InternalWorkspace.css';
 
 type QueueFilter = 'ALL_QUEUE' | 'NEW' | 'TRIAGED';
@@ -45,12 +47,13 @@ const QUEUE_SLA_OPTIONS: { value: QueueSlaFilter; label: string }[] = [
 ];
 
 const TicketQueuePage = () => {
-  const [tickets, setTickets] = useState<TicketRecord[]>([]);
+  const [page, setPage] = useState(1);
+  const [reload, setReload] = useState(0);
+  const [queueCounts, setQueueCounts] = useState<{ fresh: number; triaged: number } | null>(null);
   const [technicians, setTechnicians] = useState<
     SupervisorTechnicianSummary[]
   >([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const [queueFilter, setQueueFilter] = useState<QueueFilter>('ALL_QUEUE');
   const [priorityFilter, setPriorityFilter] = useState<'ALL' | TicketPriority>(
     'ALL',
@@ -59,57 +62,36 @@ const TicketQueuePage = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
 
-  const loadQueue = useCallback(() => {
-    setLoading(true);
-    Promise.all([
-      getTickets({ scope: 'supervisor', statusGroup: 'QUEUE', limit: 100 }),
-      getSupervisorTechnicians(),
-    ])
-      .then(([ticketList, techList]) => {
-        setTickets(ticketList);
-        setTechnicians(techList);
-        setError(null);
-      })
-      .catch((cause: unknown) => {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : 'Không tải được hàng đợi Ticket',
-        );
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  }, []);
+  const filters = useMemo<TicketFilters>(() => ({
+    scope: 'supervisor',
+    supervisorView: 'QUEUE',
+    status: queueFilter === 'ALL_QUEUE' ? undefined : queueFilter,
+    priority: priorityFilter === 'ALL' ? undefined : priorityFilter,
+    slaStatus: slaFilter === 'ALL' ? undefined : slaFilter,
+    search: searchQuery.trim() || undefined,
+  }), [queueFilter, priorityFilter, slaFilter, searchQuery]);
+  const { rows: queueTickets, total, loading, error } = useSupervisorTicketPage(filters, page, 8, reload, setPage);
+  const loadQueue = useCallback(() => setReload((value) => value + 1), []);
 
   useEffect(() => {
     let active = true;
+    const queueScope = { scope: 'supervisor', supervisorView: 'QUEUE' } as const;
     Promise.all([
-      getTickets({ scope: 'supervisor', statusGroup: 'QUEUE', limit: 100 }),
+      getSupervisorTicketCount({ ...queueScope, status: 'NEW' }),
+      getSupervisorTicketCount({ ...queueScope, status: 'TRIAGED' }),
       getSupervisorTechnicians(),
-    ])
-      .then(([ticketList, techList]) => {
-        if (!active) return;
-        setTickets(ticketList);
-        setTechnicians(techList);
-        setError(null);
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : 'Không tải được hàng đợi Ticket',
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    ]).then(([fresh, triaged, techList]) => {
+      if (!active) return;
+      setQueueCounts({ fresh, triaged });
+      setTechnicians(techList);
+      setSummaryError(null);
+    }).catch((cause: unknown) => {
+      if (!active) return;
+      setQueueCounts(null);
+      setSummaryError(cause instanceof Error ? cause.message : 'Không tải được thống kê hàng đợi.');
+    });
+    return () => { active = false; };
+  }, [reload]);
 
   const hasFilters =
     queueFilter !== 'ALL_QUEUE' ||
@@ -118,53 +100,12 @@ const TicketQueuePage = () => {
     searchQuery.trim() !== '';
 
   const resetFilters = () => {
+    setPage(1);
     setQueueFilter('ALL_QUEUE');
     setPriorityFilter('ALL');
     setSlaFilter('ALL');
     setSearchQuery('');
   };
-
-  const queueTickets = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return tickets.filter((ticket) => {
-      const inQueue =
-        queueFilter === 'ALL_QUEUE'
-          ? ticket.status === 'NEW' || ticket.status === 'TRIAGED'
-          : ticket.status === queueFilter;
-      if (!inQueue) return false;
-      if (priorityFilter !== 'ALL' && ticket.priority !== priorityFilter) {
-        return false;
-      }
-      if (slaFilter !== 'ALL') {
-        if (slaFilter === 'UNKNOWN') {
-          if (ticket.sla) return false;
-        } else if (slaFilter === 'ATTENTION') {
-          if (
-            !ticket.sla ||
-            (ticket.sla.overallStatus !== 'AT_RISK' &&
-              ticket.sla.overallStatus !== 'BREACHED')
-          ) {
-            return false;
-          }
-        } else if (ticket.sla?.overallStatus !== slaFilter) {
-          return false;
-        }
-      }
-      if (
-        q &&
-        !ticket.code.toLowerCase().includes(q) &&
-        !ticket.title.toLowerCase().includes(q) &&
-        !ticket.category.name.toLowerCase().includes(q) &&
-        !ticket.requester.fullName.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [tickets, queueFilter, priorityFilter, slaFilter, searchQuery]);
-
-  const newCount = tickets.filter((t) => t.status === 'NEW').length;
-  const triagedCount = tickets.filter((t) => t.status === 'TRIAGED').length;
 
   const columns: ColumnsType<TicketRecord> = [
     {
@@ -276,21 +217,21 @@ const TicketQueuePage = () => {
         <Space wrap style={{ marginBottom: 16 }}>
           <Button
             type={queueFilter === 'ALL_QUEUE' ? 'primary' : 'default'}
-            onClick={() => setQueueFilter('ALL_QUEUE')}
+            onClick={() => { setQueueFilter('ALL_QUEUE'); setPage(1); }}
           >
-            Tất cả hàng đợi ({newCount + triagedCount})
+            Tất cả hàng đợi ({queueCounts ? queueCounts.fresh + queueCounts.triaged : '—'})
           </Button>
           <Button
             type={queueFilter === 'NEW' ? 'primary' : 'default'}
-            onClick={() => setQueueFilter('NEW')}
+            onClick={() => { setQueueFilter('NEW'); setPage(1); }}
           >
-            NEW – Chờ phân loại ({newCount})
+            NEW – Chờ phân loại ({queueCounts?.fresh ?? '—'})
           </Button>
           <Button
             type={queueFilter === 'TRIAGED' ? 'primary' : 'default'}
-            onClick={() => setQueueFilter('TRIAGED')}
+            onClick={() => { setQueueFilter('TRIAGED'); setPage(1); }}
           >
-            TRIAGED – Chờ phân công ({triagedCount})
+            TRIAGED – Chờ phân công ({queueCounts?.triaged ?? '—'})
           </Button>
         </Space>
 
@@ -300,7 +241,7 @@ const TicketQueuePage = () => {
               allowClear
               placeholder="Tìm theo mã Ticket, tiêu đề, danh mục hoặc người gửi..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
             />
           </Col>
           <Col xs={24} sm={12} md={7}>
@@ -308,7 +249,7 @@ const TicketQueuePage = () => {
               style={{ width: '100%' }}
               value={priorityFilter}
               options={SUPERVISOR_PRIORITY_OPTIONS}
-              onChange={setPriorityFilter}
+              onChange={(value) => { setPriorityFilter(value); setPage(1); }}
             />
           </Col>
           <Col xs={24} sm={12} md={7}>
@@ -316,10 +257,12 @@ const TicketQueuePage = () => {
               style={{ width: '100%' }}
               value={slaFilter}
               options={QUEUE_SLA_OPTIONS}
-              onChange={setSlaFilter}
+              onChange={(value) => { setSlaFilter(value); setPage(1); }}
             />
           </Col>
         </Row>
+
+        {summaryError && <Alert showIcon type="warning" message="Không tải được thống kê hoặc danh sách Kỹ thuật viên" description={summaryError} />}
 
         {error && (
           <Alert
@@ -345,7 +288,10 @@ const TicketQueuePage = () => {
             rowKey="id"
             columns={columns}
             dataSource={queueTickets}
-            pagination={{ pageSize: 8, showSizeChanger: false }}
+            pagination={{
+              current: page, pageSize: 8, total, onChange: setPage,
+              showTotal: (count) => 'Tổng ' + count + ' Ticket', showSizeChanger: false,
+            }}
             scroll={{ x: 1180 }}
             locale={{
               emptyText: hasFilters ? (

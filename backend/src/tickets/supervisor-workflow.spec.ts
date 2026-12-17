@@ -1056,6 +1056,27 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
       ).toThrow(BadRequestException);
     });
 
+    it.each([
+      { supervisorView: 'OTHER', scope: 'supervisor' },
+      { supervisorView: 'QUEUE', scope: 'assigned' },
+      { supervisorView: 'QUEUE', scope: 'supervisor', status: 'CLOSED' },
+      { supervisorView: 'QUEUE', scope: 'supervisor', statusGroup: 'RESOLVED' },
+      { supervisorView: 'ASSIGNMENT_ASSIGNED', scope: 'supervisor', assigneeId: 'UNASSIGNED' },
+      { supervisorView: 'ASSIGNMENT_UNASSIGNED', scope: 'supervisor', assigneeId: techId1 },
+      { supervisorView: 'ASSIGNMENT_ASSIGNED', scope: 'supervisor', status: 'NEW', statusGroup: 'RESOLVED' },
+    ])('rejects incompatible Supervisor queries: %o', (query) => {
+      expect(() => TicketQueryDto.validate(query)).toThrow(BadRequestException);
+    });
+
+    it('allows compatible filters and preserves precedence without a Supervisor view', () => {
+      expect(TicketQueryDto.validate({
+        scope: 'supervisor', supervisorView: 'QUEUE', status: 'NEW', statusGroup: 'OPEN',
+      })).toMatchObject({ supervisorView: 'QUEUE', status: 'NEW', statusGroup: 'OPEN' });
+      expect(() => TicketQueryDto.validate({
+        scope: 'supervisor', status: 'NEW', statusGroup: 'RESOLVED',
+      })).not.toThrow();
+    });
+
     it('filters supervisor tickets by assigneeId, status, priority, and attaches computed SLA', async () => {
       const now = new Date();
       const findMany = vi.fn().mockResolvedValue([
@@ -1098,6 +1119,7 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
       expect(findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { status: 'ASSIGNED', priority: 'P1', assigneeId: techId1 },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
       );
       expect(rows[0]).toMatchObject({
