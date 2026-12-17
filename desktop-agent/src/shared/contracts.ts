@@ -303,6 +303,8 @@ export interface AgentBridge {
     payload: { frameDataUrl: string; width: number; height: number },
   ): Promise<void>;
   onState(listener: (state: AgentSnapshot) => void): () => void;
+  confirmClose(): Promise<void>;
+  onCloseRequested(listener: () => void): () => void;
   onEmergencyStop(listener: (reason: string) => void): () => void;
 }
 

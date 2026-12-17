@@ -2,7 +2,7 @@ import type {
   AgentBridge,
   WebRtcIceCandidate,
   WebRtcSignal,
-} from '../shared/contracts.js';
+} from '../shared/contracts';
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
@@ -10,6 +10,17 @@ const RTC_CONFIG: RTCConfiguration = {
     { urls: 'stun:stun1.l.google.com:19302' },
   ],
 };
+
+export function getAgentBridge(): AgentBridge | null {
+  if (typeof window === 'undefined') return null;
+  const candidate = (window as { smartDeskAgent?: unknown }).smartDeskAgent as
+    | Partial<AgentBridge>
+    | undefined;
+  if (!candidate || typeof candidate.login !== 'function') {
+    return null;
+  }
+  return candidate as AgentBridge;
+}
 
 export class AgentRtcClient {
   private peer: RTCPeerConnection | null = null;

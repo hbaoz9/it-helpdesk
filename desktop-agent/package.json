@@ -1,30 +1,44 @@
 {
   "name": "smartdesk-remote-agent",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "main": "dist/main/main.js",
   "scripts": {
+    "clean:dist": "node -e \"const fs=require('node:fs');fs.rmSync('dist',{recursive:true,force:true});\"",
+    "clean:release": "node -e \"const fs=require('node:fs');fs.rmSync('release',{recursive:true,force:true});\"",
+    "clean": "npm run clean:dist && npm run clean:release",
     "dev": "npm run build && electron .",
     "lint": "oxlint --type-aware src/",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.preload.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
     "build:main": "tsc -p tsconfig.main.json",
-    "build:preload": "esbuild src/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist/preload.cjs",
+    "build:preload": "esbuild src/preload.ts --bundle --minify --platform=node --format=cjs --external:electron --outfile=dist/preload.cjs",
     "build:renderer": "vite build",
-    "build": "npm run typecheck && npm run build:main && npm run build:preload && npm run build:renderer",
+    "build": "npm run typecheck && npm run clean:dist && npm run build:main && npm run build:preload && npm run build:renderer",
     "test": "vitest run",
-    "package:win": "npm run build && electron-builder --win nsis"
+    "package:win": "npm run clean:release && npm run build && electron-builder --win nsis"
   },
   "dependencies": {
     "@nut-tree-fork/nut-js": "4.2.6"
   },
   "devDependencies": {
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/noto-sans-jp": "^5.3.2",
+    "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
     "electron": "45.6.0",
     "electron-builder": "26.18.0",
     "esbuild": "^0.27.2",
+    "lucide-react": "^0.546.0",
+    "motion": "^12.23.24",
     "oxlint": "^1.96.0",
     "oxlint-tsgolint": "^7.0.2009",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "tailwindcss": "^4.3.3",
     "typescript": "~6.0.3",
     "vite": "^8.3.6",
     "vitest": "^4.1.2"
@@ -32,16 +46,35 @@
   "build": {
     "appId": "local.smartdesk.remoteagent",
     "productName": "SmartDesk Remote Agent",
+    "asar": true,
+    "compression": "maximum",
+    "directories": {
+      "output": "release"
+    },
     "files": [
       "dist/**/*",
-      "node_modules/**/*",
-      "package.json"
+      "package.json",
+      "!dist/**/*.map",
+      "!dist/**/*.test.*",
+      "!dist/**/*.spec.*",
+      "!node_modules/**/{CHANGELOG.md,README.md,README,readme.md,readme,LICENSE,LICENSE.md,license}",
+      "!node_modules/**/{test,__tests__,tests,example,examples,docs,doc}/**",
+      "!node_modules/**/*.d.ts",
+      "!node_modules/**/*.map",
+      "!node_modules/.bin"
     ],
     "asarUnpack": [
       "**/*.node"
     ],
     "win": {
-      "target": "nsis"
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
