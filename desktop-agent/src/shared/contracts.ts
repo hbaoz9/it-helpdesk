@@ -268,6 +268,8 @@ export interface WebRtcSignalPayload {
   requestRenegotiate?: boolean;
 }
 
+import type { InventoryPreview, InventoryReceipt } from './hardware.js';
+
 export interface AgentBridge {
   login(input: {
     apiBaseUrl: string;
@@ -277,6 +279,9 @@ export interface AgentBridge {
   logout(): Promise<void>;
   refresh(): Promise<AgentSnapshot>;
   selectDevice(deviceId: string): Promise<AgentSnapshot>;
+  prepareInventory(deviceId: string, includeHostname: boolean): Promise<InventoryPreview>;
+  submitInventory(deviceId: string, previewId: string, includeHostname: boolean): Promise<InventoryReceipt>;
+  discardInventory(): Promise<void>;
   approveSession(sessionId: string): Promise<AgentSnapshot>;
   rejectSession(sessionId: string): Promise<AgentSnapshot>;
   listDisplays(): Promise<DesktopCaptureSource[]>;

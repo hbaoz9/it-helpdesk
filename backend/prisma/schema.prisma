@@ -86,6 +86,14 @@ enum DeviceVerificationStatus {
   REVOKED
 }
 
+enum AssetDeviceLinkEndReason {
+  MANUAL
+  ASSET_RETURNED
+  DEVICE_DISABLED
+  VERIFICATION_LOST
+  DEVICE_ELIGIBILITY_CHANGED
+}
+
 enum AssetStatus {
   AVAILABLE
   ASSIGNED
@@ -151,6 +159,9 @@ model User {
   returnsMade              AssetAssignment[]      @relation("AssetReturnedBy")
   assetMaintenance         AssetMaintenance[]     @relation("AssetMaintenanceCreator")
   assetHistory             AssetHistory[]
+  confirmedAssetDeviceLinks AssetDeviceLink[]      @relation("AssetDeviceLinkConfirmedBy")
+  endedAssetDeviceLinks     AssetDeviceLink[]      @relation("AssetDeviceLinkEndedBy")
+  hardwareSnapshots         AssetHardwareSnapshot[]
 
   @@index([active])
   @@map("users")
@@ -268,7 +279,9 @@ model AssetAssignment {
   user                  User            @relation("AssetAssignedTo", fields: [userId], references: [id], onDelete: Restrict)
   assignedBy            User            @relation("AssetAssignedBy", fields: [assignedById], references: [id], onDelete: Restrict)
   returnedBy            User?           @relation("AssetReturnedBy", fields: [returnedById], references: [id], onDelete: SetNull)
+  deviceLinks           AssetDeviceLink[]
 
+  @@unique([id, assetId], map: "asset_assignments_id_asset_id_key")
   @@index([assetId, returnedAt, assignedAt])
   @@index([userId, returnedAt])
   @@map("asset_assignments")
@@ -477,9 +490,59 @@ model UserDevice {
   owner               User                     @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   preferredForTickets Ticket[]                 @relation("TicketPreferredDevice")
   remoteSessions      RemoteSupportSession[]
+  assetLinks          AssetDeviceLink[]
 
   @@index([ownerId, active])
   @@map("user_devices")
+}
+
+model AssetDeviceLink {
+  id                       String                   @id @default(uuid()) @db.Uuid
+  assetId                  String                   @map("asset_id") @db.Uuid
+  assignmentId             String                   @map("assignment_id") @db.Uuid
+  userDeviceId             String                   @map("user_device_id") @db.Uuid
+  // Fingerprint of existing device invalidation audits at confirmation.
+  deviceInvalidationDigest String                   @map("device_invalidation_digest") @db.Char(64)
+  confirmedAt              DateTime                 @default(now()) @map("confirmed_at")
+  confirmedById            String                   @map("confirmed_by_id") @db.Uuid
+  endedAt                  DateTime?                @map("ended_at")
+  endedById                String?                  @map("ended_by_id") @db.Uuid
+  endReason                AssetDeviceLinkEndReason? @map("end_reason")
+  assignment               AssetAssignment          @relation(fields: [assignmentId, assetId], references: [id, assetId], onDelete: Restrict)
+  userDevice               UserDevice               @relation(fields: [userDeviceId], references: [id], onDelete: Restrict)
+  confirmedBy              User                     @relation("AssetDeviceLinkConfirmedBy", fields: [confirmedById], references: [id], onDelete: Restrict)
+  endedBy                  User?                    @relation("AssetDeviceLinkEndedBy", fields: [endedById], references: [id], onDelete: SetNull)
+  hardwareSnapshot         AssetHardwareSnapshot?
+
+  // Partial unique indexes for open links are defined in the SQL migration.
+  @@index([assignmentId, confirmedAt])
+  @@index([assetId, confirmedAt])
+  @@index([userDeviceId, confirmedAt])
+  @@map("asset_device_links")
+}
+
+model AssetHardwareSnapshot {
+  linkId          String   @id @map("link_id") @db.Uuid
+  revision        Int
+  submissionId    String   @map("submission_id") @db.Uuid
+  consentVersion  Int      @map("consent_version")
+  schemaVersion   Int      @map("schema_version")
+  actorId         String   @map("actor_id") @db.Uuid
+  receivedAt      DateTime @map("received_at")
+  hostname        String?
+  osName          String?  @map("os_name")
+  osVersion       String?  @map("os_version")
+  cpuModel        String?  @map("cpu_model")
+  logicalCpus     Int?     @map("logical_cpus")
+  ramBytes        BigInt?  @map("ram_bytes")
+  capacityBytes   BigInt?  @map("capacity_bytes")
+  freeBytes       BigInt?  @map("free_bytes")
+  manufacturer    String?
+  model           String?
+  link            AssetDeviceLink @relation(fields: [linkId], references: [id], onDelete: Restrict)
+  actor           User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@map("asset_hardware_snapshots")
 }
 
 model RemoteSupportSession {

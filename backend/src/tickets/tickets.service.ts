@@ -20,6 +20,8 @@ import {
 } from '../generated/prisma/client.js';
 import { CategoriesService } from '../categories/categories.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { requesterTicketAssetScope } from '../assets/ticket-asset-scope.js';
+import { ticketHardware } from '../inventory/inventory.service.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import type { CreateTicketDto } from './dto/create-ticket.dto.js';
 import type { TicketQueryDto } from './dto/ticket-query.dto.js';
@@ -308,6 +310,31 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     });
     if (!ticket) {
       throw new NotFoundException('Ticket not found');
+    }
+    const internalView = scope === 'assigned' || scope === 'supervisor' ||
+      (!scope && (user.roles.includes('SUPERVISOR') ||
+        (user.roles.includes('TECHNICIAN') && ticket.assigneeId === user.id)));
+    if (ticket.assetId && !internalView) {
+      const asset = await this.prisma.asset.findFirst({
+        where: { ...requesterTicketAssetScope(user.id), id: ticket.assetId },
+        select: {
+          id: true,
+          assetTag: true,
+          name: true,
+          status: true,
+          location: true,
+          manufacturer: true,
+          model: true,
+          condition: true,
+          category: { select: { id: true, name: true } },
+        },
+      });
+      const hardware = asset ? await ticketHardware(this.prisma, asset.id, ticket.requesterId, ticket.createdAt) : null;
+      return { ...ticket, asset: asset ? { ...asset, hardware } : null };
+    }
+    if (ticket.asset) {
+      const hardware = await ticketHardware(this.prisma, ticket.asset.id, ticket.requesterId, ticket.createdAt);
+      return { ...ticket, asset: { ...ticket.asset, hardware } };
     }
     return ticket;
   }
@@ -730,28 +757,31 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!category) {
       throw new BadRequestException('Category is unavailable');
     }
-    if (dto.assetId) {
-      const asset = await this.prisma.asset.findFirst({
-        where: {
-          id: dto.assetId,
-          deletedAt: null,
-          OR: [
-            { assignments: { some: { userId: user.id, returnedAt: null } } },
-            { sharedReportable: true, status: 'AVAILABLE' },
-          ],
-        },
-        select: { id: true },
-      });
-      if (!asset) {
-        throw new BadRequestException('Asset is unavailable');
-      }
-    }
-
     const impact = dto.impact as TicketImpact;
     const urgency = dto.urgency as TicketUrgency;
     const priority = this.calculatePriority(impact, urgency);
 
     return this.prisma.$transaction(async (tx) => {
+      if (dto.assetId) {
+        // Coordinate with the Asset lifecycle's row lock: a return must either
+        // finish before this permission check, or wait until the ticket is saved.
+        await tx.$queryRaw`
+          SELECT id FROM assets
+          WHERE id = ${dto.assetId}::uuid AND deleted_at IS NULL
+          FOR SHARE
+        `;
+        const asset = await tx.asset.findFirst({
+          where: { id: dto.assetId, ...requesterTicketAssetScope(user.id) },
+          select: { id: true },
+        });
+        if (!asset) {
+          throw new BadRequestException({
+            statusCode: 400,
+            message: 'Asset is unavailable',
+            code: 'TICKET_ASSET_UNAVAILABLE',
+          });
+        }
+      }
       const policy = await tx.slaPolicy.findUnique({ where: { priority } });
       if (
         !policy?.active ||

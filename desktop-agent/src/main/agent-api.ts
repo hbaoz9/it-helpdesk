@@ -42,6 +42,8 @@ export class AgentApiError extends Error {
   }
 }
 
+import type { InventoryReceipt, InventorySubmission, InventoryTarget } from '../shared/hardware.js';
+
 interface SessionListResult {
   sessions: AgentRemoteSession[];
 }
@@ -137,6 +139,25 @@ export class AgentApiClient {
       '/remote-support/devices/my',
     );
     return result.devices;
+  }
+
+  private requireInventoryTransport() {
+    const url = new URL(this.baseUrl);
+    if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+      throw new Error('Đồng bộ cấu hình yêu cầu HTTPS ngoài máy local.');
+    }
+  }
+
+  inventoryTarget(deviceId: string, signal: AbortSignal): Promise<InventoryTarget> {
+    this.requireInventoryTransport();
+    return this.request(`/inventory/devices/${encodeURIComponent(deviceId)}/target`, { signal, redirect: 'error' });
+  }
+
+  submitInventory(deviceId: string, payload: InventorySubmission, signal: AbortSignal): Promise<InventoryReceipt> {
+    this.requireInventoryTransport();
+    return this.request(`/inventory/devices/${encodeURIComponent(deviceId)}/snapshot`, {
+      method: 'POST', body: JSON.stringify(payload), signal, redirect: 'error',
+    });
   }
 
   async listSessions(
@@ -258,7 +279,7 @@ export class AgentApiClient {
       response = await fetch(new URL(path.replace(/^\//, ''), `${this.baseUrl}/`), {
         ...init,
         headers,
-        signal: controller.signal,
+        signal: init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal,
       });
     } catch (error) {
       if (controller.signal.aborted) {

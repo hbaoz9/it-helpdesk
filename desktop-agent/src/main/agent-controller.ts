@@ -1,6 +1,7 @@
 import type { Session } from 'electron';
 import { AgentApiClient, AgentApiError } from './agent-api.js';
 import { RemoteInputExecutor } from './remote-input-executor.js';
+import { InventoryPreviewSession } from './inventory-preview.js';
 import type {
   AgentDevice,
   AgentRemoteSession,
@@ -19,6 +20,7 @@ const CONTROL_POLL_MS = 120;
 const BACKEND_TIMEOUT_MS = 3_000;
 
 export class AgentController {
+  private readonly inventory = new InventoryPreviewSession();
   private api: AgentApiClient | null = null;
   private user: AgentUser | null = null;
   private devices: AgentDevice[] = [];
@@ -127,6 +129,7 @@ export class AgentController {
   }
 
   async logout(): Promise<void> {
+    this.inventory.discard();
     const api = this.api;
     let cleanupError: unknown;
     if (this.activeSession && this.localScreenSharing) {
@@ -221,11 +224,26 @@ export class AgentController {
     if (!device || !device.active || device.verificationStatus !== 'VERIFIED') {
       throw new Error('Chỉ chọn được thiết bị đang hoạt động và đã xác minh.');
     }
+    if (this.selectedDeviceId !== device.id) this.inventory.discard();
     this.selectedDeviceId = device.id;
     this.pendingSessions = [];
     this.publishState();
     await this.refreshSessions();
     return this.getSnapshot();
+  }
+
+  prepareInventory(deviceId: string, includeHostname: boolean) {
+    this.assertSelectedVerifiedDevice(deviceId);
+    return this.inventory.prepare(this.requireApi(), deviceId, includeHostname);
+  }
+
+  submitInventory(deviceId: string, previewId: string, includeHostname: boolean) {
+    this.assertSelectedVerifiedDevice(deviceId);
+    return this.inventory.submit(this.requireApi(), deviceId, previewId, includeHostname);
+  }
+
+  discardInventory() {
+    this.inventory.discard();
   }
 
   async approveSession(sessionId: string): Promise<AgentSnapshot> {
@@ -486,6 +504,7 @@ export class AgentController {
           device.verificationStatus === 'VERIFIED',
       )
     ) {
+      this.inventory.discard();
       this.selectedDeviceId = null;
     }
     if (!this.selectedDeviceId) this.selectDefaultVerifiedDevice();
@@ -681,6 +700,7 @@ export class AgentController {
   }
 
   private async resetLocalState(): Promise<void> {
+    this.inventory.discard();
     this.clearPollTimer();
     try {
       await this.lockLocally('Agent đang đổi tài khoản.');

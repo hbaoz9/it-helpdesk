@@ -11,6 +11,11 @@ const bridge: AgentBridge = {
   refresh: () => ipcRenderer.invoke('agent:refresh'),
   selectDevice: (deviceId) =>
     ipcRenderer.invoke('agent:select-device', deviceId),
+  prepareInventory: (deviceId, includeHostname) =>
+    ipcRenderer.invoke('agent:inventory-prepare', { deviceId, includeHostname }),
+  submitInventory: (deviceId, previewId, includeHostname) =>
+    ipcRenderer.invoke('agent:inventory-submit', { deviceId, previewId, includeHostname }),
+  discardInventory: () => ipcRenderer.invoke('agent:inventory-discard'),
   approveSession: (sessionId) =>
     ipcRenderer.invoke('agent:approve-session', sessionId),
   rejectSession: (sessionId) =>

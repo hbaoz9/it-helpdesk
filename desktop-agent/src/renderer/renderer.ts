@@ -262,8 +262,13 @@ function renderActiveSession(state: AgentSnapshot): void {
   });
 }
 
+import { createInventoryPanel } from './inventory-panel';
+
+const renderInventory = createInventoryPanel();
+
 function render(state: AgentSnapshot): void {
   latestState = state;
+  renderInventory(state);
   loginView.hidden = Boolean(state.user);
   agentView.hidden = !state.user;
   if (!state.user) return;

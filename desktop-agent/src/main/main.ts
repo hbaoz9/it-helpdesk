@@ -96,6 +96,28 @@ if (!app.requestSingleInstanceLock()) {
   }
 
   function registerIpcHandlers(): void {
+    function assertInventoryWindow(event: IpcMainInvokeEvent) {
+      assertMainWindow(event);
+      if (!event.senderFrame || event.senderFrame !== mainWindow?.webContents.mainFrame) {
+        throw new Error('Unknown inventory frame.');
+      }
+    }
+    ipcMain.handle('agent:inventory-prepare', (event, value: unknown) => {
+      assertInventoryWindow(event);
+      const input = requireRecord(value);
+      if (typeof input.includeHostname !== 'boolean') throw new Error('Invalid hostname option.');
+      return requireController().prepareInventory(requireString(input.deviceId, 'deviceId'), input.includeHostname);
+    });
+    ipcMain.handle('agent:inventory-submit', (event, value: unknown) => {
+      assertInventoryWindow(event);
+      const input = requireRecord(value);
+      if (typeof input.includeHostname !== 'boolean') throw new Error('Invalid hostname option.');
+      return requireController().submitInventory(requireString(input.deviceId, 'deviceId'), requireString(input.previewId, 'previewId'), input.includeHostname);
+    });
+    ipcMain.handle('agent:inventory-discard', (event) => {
+      assertInventoryWindow(event);
+      requireController().discardInventory();
+    });
     ipcMain.handle('agent:login', async (event, value: unknown) => {
       assertMainWindow(event);
       const input = requireRecord(value);
@@ -275,6 +297,7 @@ if (!app.requestSingleInstanceLock()) {
       path.join(app.getAppPath(), 'dist', 'renderer', 'index.html'),
     );
     mainWindow.on('closed', () => {
+      controller?.discardInventory();
       mainWindow = null;
     });
   }

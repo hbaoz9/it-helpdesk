@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Col, Form, Input, Modal, Row, Select, Space, Typography, message } from 'antd';
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { createTicket, getCategories } from '../../shared/api/tickets';
@@ -10,6 +10,7 @@ import type {
 } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/useAuth';
 import { searchAssetsForTicket } from '../../shared/api/assets';
+import { ApiError } from '../../shared/api/client';
 import type { RequesterAiOutletContext } from '../../shared/layout/AppShell';
 import { getTicketAiDraftChanges, type TicketAiDraft } from './ticketAiDraft';
 
@@ -33,6 +34,8 @@ const urgencyOptions = [
   { value: 'MEDIUM', label: 'Cần hỗ trợ sớm' },
   { value: 'HIGH', label: 'Cần hỗ trợ ngay' },
 ];
+
+const assetUnavailableMessage = 'Tài sản có thể đã được thu hồi hoặc không còn trong phạm vi được báo sự cố. Hãy chọn tài sản khác hoặc gửi yêu cầu không kèm tài sản.';
 
 export default function CreateTicketPage() {
   const navigate = useNavigate();
@@ -71,8 +74,19 @@ export default function CreateTicketPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const [assets, setAssets] = useState<AssetTicketSearchRecord[]>([]);
+  const [assetSearch, setAssetSearch] = useState('');
   const [assetLoading, setAssetLoading] = useState(true);
   const [assetError, setAssetError] = useState<string | null>(null);
+  const [prefilledAssetId] = useState(() => new URLSearchParams(location.search).get('assetId')?.toLowerCase());
+  const [validatingAsset, setValidatingAsset] = useState(Boolean(prefilledAssetId));
+  const [selectedAsset, setSelectedAsset] = useState<AssetTicketSearchRecord | null>(null);
+  const [rejectedAssetId, setRejectedAssetId] = useState<string>();
+  const [assetLinkError, setAssetLinkError] = useState<string | null>(null);
+  const assetSelectionChanged = useRef(false);
+  const assetOptions = assets.filter((asset) => asset.id !== rejectedAssetId);
+  if (selectedAsset && !assetOptions.some((asset) => asset.id === selectedAsset.id)) {
+    assetOptions.unshift(selectedAsset);
+  }
 
   const [messageApi, contextHolder] = message.useMessage();
 
@@ -116,18 +130,17 @@ export default function CreateTicketPage() {
     };
   }, []);
 
-  // Load assets for ticket creation
   useEffect(() => {
-    let active = true;
-
-    searchAssetsForTicket()
+    const request = new AbortController();
+    searchAssetsForTicket(assetSearch, { signal: request.signal })
       .then((result) => {
-        if (active) {
+        if (!request.signal.aborted) {
           setAssets(result);
+          setAssetError(null);
         }
       })
       .catch((cause: unknown) => {
-        if (active) {
+        if (!request.signal.aborted) {
           setAssetError(
             cause instanceof Error
               ? cause.message
@@ -136,18 +149,44 @@ export default function CreateTicketPage() {
         }
       })
       .finally(() => {
-        if (active) {
+        if (!request.signal.aborted) {
           setAssetLoading(false);
         }
       });
 
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => request.abort();
+  }, [assetSearch]);
+
+  useEffect(() => {
+    if (!prefilledAssetId) return;
+    const request = new AbortController();
+    searchAssetsForTicket('', { assetId: prefilledAssetId, signal: request.signal })
+      .then((items) => {
+        if (request.signal.aborted || assetSelectionChanged.current) return;
+        const asset = items.find(({ id }) => id === prefilledAssetId);
+        if (!asset) {
+          setAssetLinkError(assetUnavailableMessage);
+          return;
+        }
+        setSelectedAsset(asset);
+        form.setFieldValue('assetId', asset.id);
+      })
+      .catch((cause: unknown) => {
+        if (!request.signal.aborted && !assetSelectionChanged.current) {
+          setAssetLinkError(cause instanceof ApiError && cause.status === 400
+            ? assetUnavailableMessage
+            : 'Không thể xác minh tài sản điền trước. Bạn có thể chọn lại hoặc gửi yêu cầu không kèm tài sản.');
+        }
+      })
+      .finally(() => {
+        if (!request.signal.aborted) setValidatingAsset(false);
+      });
+    return () => request.abort();
+  }, [form, prefilledAssetId]);
 
   // Submit ticket
   const submit = async (values: FormValues) => {
+    if (validatingAsset) return;
     setSubmitting(true);
 
     try {
@@ -161,6 +200,15 @@ export default function CreateTicketPage() {
 
       navigate(`/requester/tickets/${encodeURIComponent(ticket.id)}`);
     } catch (cause) {
+      if (values.assetId && cause instanceof ApiError && cause.code === 'TICKET_ASSET_UNAVAILABLE') {
+        setRejectedAssetId(values.assetId);
+        if (form.getFieldValue('assetId') === values.assetId) {
+          form.setFieldValue('assetId', undefined);
+          setSelectedAsset(null);
+        }
+        setAssetLinkError(`Chưa gửi yêu cầu. ${assetUnavailableMessage}`);
+        return;
+      }
       messageApi.error(
         cause instanceof Error
           ? cause.message
@@ -297,32 +345,35 @@ export default function CreateTicketPage() {
                   size="large"
                   allowClear
                   showSearch
-                  loading={assetLoading}
+                  loading={assetLoading || validatingAsset}
+                  onChange={(id: string | undefined) => {
+                    assetSelectionChanged.current = true;
+                    setValidatingAsset(false);
+                    setAssetLinkError(null);
+                    setSelectedAsset(assetOptions.find((asset) => asset.id === id) ?? null);
+                  }}
                   onSearch={(value) => {
+                    if (value === assetSearch) return;
                     setAssetLoading(true);
                     setAssetError(null);
-
-                    searchAssetsForTicket(value)
-                      .then(setAssets)
-                      .catch((cause: unknown) => {
-                        setAssetError(
-                          cause instanceof Error
-                            ? cause.message
-                            : 'Không tải được danh sách tài sản.',
-                        );
-                      })
-                      .finally(() => {
-                        setAssetLoading(false);
-                      });
+                    setAssetSearch(value);
                   }}
                   filterOption={false}
-                  placeholder="Tìm tài sản toàn công ty"
-                  options={assets.map((item) => ({
+                  placeholder="Tìm tài sản được phép báo sự cố"
+                  options={assetOptions.map((item) => ({
                     value: item.id,
                     label: `${item.code} — ${item.name} | ${item.category.name} | ${item.location || 'Chưa có vị trí'} | ${item.status}`,
                   }))}
                 />
               </Form.Item>
+
+              {assetLinkError && <Alert
+                showIcon
+                type="warning"
+                title="Không thể liên kết tài sản"
+                description={assetLinkError}
+                style={{ marginBottom: 16 }}
+              />}
 
               {assetError && (
                 <Alert
@@ -401,12 +452,18 @@ export default function CreateTicketPage() {
                   type="primary"
                   htmlType="submit"
                   loading={submitting}
-                  disabled={loading || categories.length === 0}
+                  disabled={loading || categories.length === 0 || validatingAsset}
                 >
                   Gửi yêu cầu
                 </Button>
 
-                <Button onClick={() => form.resetFields()}>
+                <Button onClick={() => {
+                  assetSelectionChanged.current = true;
+                  setValidatingAsset(false);
+                  setSelectedAsset(null);
+                  setAssetLinkError(null);
+                  form.resetFields();
+                }}>
                   Xóa nội dung
                 </Button>
               </Space>

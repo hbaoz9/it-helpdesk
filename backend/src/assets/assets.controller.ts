@@ -20,6 +20,7 @@ import {
   AssetRecordsQueryDto,
   AssetStatusDto,
   AssignAssetDto,
+  ConfirmAssetDeviceLinkDto,
   CreateAssetDto,
   CreateMaintenanceDto,
   ReturnAssetDto,
@@ -197,6 +198,33 @@ export class AssetsController {
   @Get(':id/assignments')
   assignments(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
     return this.assetsService.assignments(request.user, id);
+  }
+
+  @Roles('ADMIN')
+  @Get(':id/device-link')
+  getDeviceLink(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
+    return this.assetsService.getDeviceLink(request.user, id);
+  }
+
+  @Roles('ADMIN')
+  @Post(':id/device-link')
+  confirmDeviceLink(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() input: unknown,
+  ) {
+    return this.assetsService.confirmDeviceLink(request.user, id, ConfirmAssetDeviceLinkDto.validate(input));
+  }
+
+  @Roles('ADMIN')
+  @Delete(':id/device-link/:linkId')
+  async endDeviceLink(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Param('linkId') linkId: string,
+  ) {
+    await this.assetsService.endDeviceLink(request.user, id, linkId);
+    return { ended: true };
   }
 
   @Roles('ADMIN')
