@@ -10,6 +10,7 @@ import {
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { assistWithAi, type AiAssistResult } from './aiApi';
+import type { TicketAiDraft } from '../requester/ticketAiDraft';
 import './AIChatWidget.css';
 
 interface ChatMessage {
@@ -35,9 +36,14 @@ function createWelcomeMessage(): ChatMessage {
   };
 }
 
-export default function AIChatWidget() {
+interface AIChatWidgetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onApplyDraft: (draft: TicketAiDraft) => boolean;
+}
+
+export default function AIChatWidget({ open, onOpenChange, onApplyDraft }: AIChatWidgetProps) {
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([createWelcomeMessage()]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -67,7 +73,7 @@ export default function AIChatWidget() {
   };
 
   const closePanel = () => {
-    setOpen(false);
+    onOpenChange(false);
   };
 
   const sendMessage = async (descriptionOverride?: string) => {
@@ -138,14 +144,13 @@ export default function AIChatWidget() {
     }).format(timestamp);
 
   const openTicketDraft = (result: AiAssistResult) => {
-    navigate('/requester/tickets/new', {
-      state: {
-        aiDraft: {
-          title: result.suggestedTitle,
-          description: result.suggestedDescription,
-        },
-      },
-    });
+    const aiDraft = {
+      title: result.suggestedTitle,
+      description: result.suggestedDescription,
+    };
+    if (!onApplyDraft(aiDraft)) {
+      navigate('/requester/tickets/new', { state: { aiDraft } });
+    }
   };
 
   return (
@@ -155,7 +160,7 @@ export default function AIChatWidget() {
           type="button"
           className="ai-chat-button"
           aria-label="Hỏi SmartDesk AI"
-          onClick={() => setOpen(true)}
+          onClick={() => onOpenChange(true)}
         >
           <MessageOutlined className="ai-chat-button-icon" aria-hidden="true" />
           <span className="ai-chat-button-label">Hỏi SmartDesk AI</span>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   BarChartOutlined,
@@ -51,6 +51,7 @@ import '../../features/requester/RequesterPage.css';
 import '../../styles/InternalWorkspace.css';
 import './AppShell.css';
 import AIChatWidget from '../../features/ai/AIChatWidget';
+import type { TicketAiDraft } from '../../features/requester/ticketAiDraft';
 import GlobalQuickSearch from './GlobalQuickSearch';
 import sidebarWaveBg from '../../assets/sidebar-wave.png';
 
@@ -103,11 +104,19 @@ function getInitials(fullName?: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+export interface RequesterAiOutletContext {
+  openAiChat: (trigger: HTMLElement) => void;
+  registerAiDraftHandler: (handler: (draft: TicketAiDraft) => void) => () => void;
+}
+
 export default function AppShell({ workspace }: { workspace: Workspace }) {
   const { user, logout } = useAuth();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [aiChatOpen, setAiChatOpen] = useState(false);
+  const aiChatTrigger = useRef<HTMLElement | null>(null);
+  const aiDraftHandler = useRef<((draft: TicketAiDraft) => void) | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -119,6 +128,36 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   const [messageApi, contextHolder] = message.useMessage();
 
   const isRequester = workspace === 'requester';
+
+  const openAiChat = (trigger: HTMLElement) => {
+    aiChatTrigger.current = trigger;
+    setAiChatOpen(true);
+  };
+
+  const registerAiDraftHandler = useCallback<RequesterAiOutletContext['registerAiDraftHandler']>((handler) => {
+    aiDraftHandler.current = handler;
+    return () => {
+      if (aiDraftHandler.current === handler) {
+        aiDraftHandler.current = null;
+        aiChatTrigger.current = null;
+      }
+    };
+  }, []);
+
+  const handleAiChatOpenChange = (open: boolean) => {
+    setAiChatOpen(open);
+    if (!open) {
+      aiChatTrigger.current?.focus();
+      aiChatTrigger.current = null;
+    }
+  };
+
+  const applyAiDraft = (draft: TicketAiDraft) => {
+    const handler = aiDraftHandler.current;
+    if (!handler) return false;
+    handler(draft);
+    return true;
+  };
 
   const available = (Object.keys(workspaces) as Workspace[]).filter((key) =>
     user?.roles.includes(workspaces[key].role),
@@ -474,10 +513,16 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
           </div>
         </Header>
         <Content className="smartdesk-content">
-          <Outlet />
+          <Outlet
+            context={isRequester
+              ? { openAiChat, registerAiDraftHandler } satisfies RequesterAiOutletContext
+              : undefined}
+          />
         </Content>
       </Layout>
-      {workspace === 'requester' && <AIChatWidget />}
+      {isRequester && (
+        <AIChatWidget open={aiChatOpen} onOpenChange={handleAiChatOpenChange} onApplyDraft={applyAiDraft} />
+      )}
     </Layout>
   );
 }

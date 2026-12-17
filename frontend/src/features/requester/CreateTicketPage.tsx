@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Col, Form, Input, Row, Select, Space, Typography, message } from 'antd';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { Alert, Button, Card, Col, Form, Input, Modal, Row, Select, Space, Typography, message } from 'antd';
+import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { createTicket, getCategories } from '../../shared/api/tickets';
 import type {
   Category,
@@ -10,6 +10,8 @@ import type {
 } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/useAuth';
 import { searchAssetsForTicket } from '../../shared/api/assets';
+import type { RequesterAiOutletContext } from '../../shared/layout/AppShell';
+import { getTicketAiDraftChanges, type TicketAiDraft } from './ticketAiDraft';
 
 interface FormValues {
   title: string;
@@ -36,6 +38,7 @@ export default function CreateTicketPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const location = useLocation();
+  const { openAiChat, registerAiDraftHandler } = useOutletContext<RequesterAiOutletContext>();
 
   const [draft] = useState(() => {
     const state: unknown = location.state;
@@ -59,6 +62,7 @@ export default function CreateTicketPage() {
   });
 
   const [form] = Form.useForm<FormValues>();
+  const [pendingAiDraft, setPendingAiDraft] = useState<TicketAiDraft | null>(null);
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,6 +75,16 @@ export default function CreateTicketPage() {
   const [assetError, setAssetError] = useState<string | null>(null);
 
   const [messageApi, contextHolder] = message.useMessage();
+
+  useLayoutEffect(() => registerAiDraftHandler((suggestion) => {
+    const current = form.getFieldsValue(['title', 'description']);
+    const { patch, replacesExisting } = getTicketAiDraftChanges(current, suggestion);
+    if (replacesExisting) {
+      setPendingAiDraft(patch);
+    } else if (patch.title !== undefined || patch.description !== undefined) {
+      form.setFieldsValue(patch);
+    }
+  }), [form, registerAiDraftHandler]);
 
   // Load ticket categories
   useEffect(() => {
@@ -160,6 +174,20 @@ export default function CreateTicketPage() {
   return (
     <div className="requester-page">
       {contextHolder}
+      <Modal
+        title="Thay nội dung bằng gợi ý AI?"
+        open={pendingAiDraft !== null}
+        zIndex={1100}
+        okText="Áp dụng gợi ý"
+        cancelText="Giữ nội dung hiện tại"
+        onCancel={() => setPendingAiDraft(null)}
+        onOk={() => {
+          if (pendingAiDraft) form.setFieldsValue(pendingAiDraft);
+          setPendingAiDraft(null);
+        }}
+      >
+        <p>Gợi ý sẽ thay thế nội dung đã nhập trong các trường tiêu đề hoặc mô tả có thay đổi. Yêu cầu chưa được gửi.</p>
+      </Modal>
 
       <div className="requester-heading">
         <div>
@@ -420,7 +448,7 @@ export default function CreateTicketPage() {
                 SmartDesk AI có thể gợi ý các bước tự kiểm tra và nội dung yêu cầu.
               </Typography.Paragraph>
 
-              <Button onClick={() => navigate('/requester/ai')}>
+              <Button htmlType="button" onClick={(event) => openAiChat(event.currentTarget)}>
                 Mở trợ lý AI
               </Button>
             </Card>
