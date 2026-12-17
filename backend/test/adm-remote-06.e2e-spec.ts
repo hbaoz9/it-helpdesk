@@ -33,65 +33,37 @@ import { TicketsService } from '../src/tickets/tickets.service.js';
 
 describe('ADM-REMOTE-06 PostgreSQL Acceptance (Admin & Desktop Agent Flow)', () => {
   const tag = randomUUID().slice(0, 8);
-  let prisma: PrismaService;
-  let sessionService: SessionService;
-  let adminService: AdminService;
-  let remoteService: RemoteSupportService;
-  let ticketsService: TicketsService;
+  const code = `INC-QA-${tag.toUpperCase()}`;
 
-  const userIds: string[] = [];
-  let categoryId: string | null = null;
-  let ticketId: string | null = null;
-
-  beforeAll(async () => {
-    prisma = new PrismaService();
-    await prisma.$connect();
-    sessionService = new SessionService(prisma);
-    const authService = new AuthService(prisma, sessionService);
-    adminService = new AdminService(prisma, authService, sessionService);
-    remoteService = new RemoteSupportService(prisma);
-    ticketsService = new TicketsService(prisma, new CategoriesService(prisma));
-    await adminService.listSlaPolicies();
-  });
-
-  afterAll(async () => {
+  it('verifies ADM-06.1 RBAC/account lifecycle and REMOTE-06.1 device + Desktop Agent session flow', async () => {
+    const db = new PrismaService();
+    const rollback = new Error('Rollback Admin/Remote fixtures');
+    const where = { code };
     try {
-      if (ticketId) {
-        await prisma.auditLog.deleteMany({ where: { ticketId } });
-        await prisma.notification.deleteMany({ where: { ticketId } });
-        await prisma.remoteSupportSession.deleteMany({ where: { ticketId } });
-        await prisma.ticketActivity.deleteMany({ where: { ticketId } });
-        await prisma.ticketSla.deleteMany({ where: { ticketId } });
-        await prisma.ticket.deleteMany({ where: { id: ticketId } });
-      }
-      if (userIds.length > 0) {
-        await prisma.auditLog.deleteMany({
-          where: {
-            OR: [{ actorId: { in: userIds } }, { entityId: { in: userIds } }],
-          },
-        });
-        await prisma.notification.deleteMany({
-          where: { userId: { in: userIds } },
-        });
-        await prisma.userDevice.deleteMany({
-          where: { ownerId: { in: userIds } },
-        });
-        await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
-        await prisma.userRole.deleteMany({
-          where: { userId: { in: userIds } },
-        });
-        await prisma.user.deleteMany({ where: { id: { in: userIds } } });
-      }
-      if (categoryId) {
-        await prisma.auditLog.deleteMany({ where: { entityId: categoryId } });
-        await prisma.category.deleteMany({ where: { id: categoryId } });
-      }
+      await db.$transaction(async (tx) => {
+        // All services must share this client. Prisma's nested transactions
+        // use savepoints, so no fixture is committed to the global dashboard.
+        await exerciseAdminRemote(tx as PrismaService);
+        expect(await tx.ticket.count({ where })).toBe(1);
+        expect(await db.ticket.count({ where })).toBe(0);
+        throw rollback;
+      });
+    } catch (error) {
+      if (error !== rollback) throw error;
+      expect(await db.ticket.count({ where })).toBe(0);
     } finally {
-      await prisma.$disconnect();
+      await db.$disconnect();
     }
   });
 
-  it('verifies ADM-06.1 RBAC/account lifecycle and REMOTE-06.1 device + Desktop Agent session flow', async () => {
+  async function exerciseAdminRemote(prisma: PrismaService) {
+    const sessionService = new SessionService(prisma);
+    const authService = new AuthService(prisma, sessionService);
+    const adminService = new AdminService(prisma, authService, sessionService);
+    const remoteService = new RemoteSupportService(prisma);
+    const ticketsService = new TicketsService(prisma, new CategoriesService(prisma));
+    await adminService.listSlaPolicies();
+
     const adminRec = await adminService.createUser(
       {
         id: null as unknown as string,
@@ -149,7 +121,6 @@ describe('ADM-REMOTE-06 PostgreSQL Acceptance (Admin & Desktop Agent Flow)', () 
         roles: ['SUPERVISOR'],
       }),
     );
-    userIds.push(adminRec.id, reqRec.id, techARec.id, techBRec.id, supRec.id);
 
     // ADM-06.1: RBAC & BR-11 enforcement + session revocation on deactivation
     const guard = new RolesGuard(new Reflector());
@@ -189,7 +160,6 @@ describe('ADM-REMOTE-06 PostgreSQL Acceptance (Admin & Desktop Agent Flow)', () 
         active: true,
       }),
     );
-    categoryId = category.id;
 
     const requester: AuthenticatedUser = {
       id: reqRec.id,
@@ -218,7 +188,7 @@ describe('ADM-REMOTE-06 PostgreSQL Acceptance (Admin & Desktop Agent Flow)', () 
 
     const ticket = await prisma.ticket.create({
       data: {
-        code: `INC-QA-${tag.toUpperCase()}`,
+        code,
         type: 'INCIDENT',
         title: 'Lỗi cấu hình VPN cần điều khiển từ xa',
         description: 'Kiểm tra luồng SmartDesk Remote Agent',
@@ -231,7 +201,6 @@ describe('ADM-REMOTE-06 PostgreSQL Acceptance (Admin & Desktop Agent Flow)', () 
         assigneeId: techA.id,
       },
     });
-    ticketId = ticket.id;
 
     // REMOTE-06.1: Device PENDING -> blocked -> Admin verifies -> VERIFIED
     const device = await remoteService.createMyDevice(
@@ -400,5 +369,5 @@ describe('ADM-REMOTE-06 PostgreSQL Acceptance (Admin & Desktop Agent Flow)', () 
       limit: 10,
     });
     expect(auditLogs.some((item) => item.entityId === device.id)).toBe(true);
-  });
+  }
 });
