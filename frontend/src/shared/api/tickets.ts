@@ -81,6 +81,18 @@ export function getAssignedTicket(id: string): Promise<TicketRecord> {
   return apiRequest(`/tickets/${encodeURIComponent(id)}?scope=assigned`);
 }
 
+type InsightIncident = Pick<TicketRecord, 'id' | 'code' | 'title' | 'status' | 'createdAt'>;
+
+export interface TechnicianInsightData {
+  assetAttention: { warranty: 'expired' | 'expiring' | null; needsInspection: boolean; recentCount: number } | null;
+  recent: InsightIncident[];
+  references: (InsightIncident & { match: 'asset' | 'category' })[];
+}
+
+export function getTechnicianInsight(id: string, signal: AbortSignal): Promise<TechnicianInsightData> {
+  return apiRequest(`/tickets/${encodeURIComponent(id)}/technician-insight`, { signal });
+}
+
 export function getTechnicianSummary(): Promise<TechnicianTicketSummary> {
   return apiRequest('/tickets/technician/summary');
 }

@@ -67,6 +67,7 @@ import {
 import { getAdminUsers as listAdminUsers } from '../../shared/api/admin';
 import AssetDeviceLinkPanel from './AssetDeviceLinkPanel';
 import AssetQrLabel from './AssetQrLabel';
+import { RECENT_INCIDENT_WARNING_THRESHOLD } from './hardwareAttention';
 import { AssetHardwarePanel } from './HardwareSnapshot';
 import type {
   AdminUserRecord,
@@ -665,7 +666,7 @@ function AssetDetailDrawer({ assetId, open, onClose, isAdmin, onEdit, onChanged 
         </> },
         { key: 'activity', label: 'Hoạt động', children: <>
           <Typography.Title level={5}>Sự cố ({tickets.length})</Typography.Title>
-          {recentIncidentCount >= 3 && (
+          {recentIncidentCount >= RECENT_INCIDENT_WARNING_THRESHOLD && (
             <Tag color="orange" icon={<WarningOutlined />} style={{ marginBottom: 8 }}>
               {recentIncidentCount} sự cố trong 30 ngày qua
             </Tag>

@@ -10,7 +10,7 @@ import { Prisma, type AssetCondition, type AssetStatus } from '../generated/pris
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { requesterTicketAssetScope } from './ticket-asset-scope.js';
-import { recentIncidentWindow, warrantyAttention, warrantyWindow } from './asset-attention.js';
+import { ASSIGNABLE_CONDITIONS, recentIncidentWindow, warrantyAttention, warrantyWindow } from './asset-attention.js';
 import {
   assetDeviceLinkInclude,
   deviceEndReason,
@@ -36,7 +36,6 @@ import type {
 
 const ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ASSIGNABLE_CONDITIONS: readonly AssetCondition[] = ['NEW', 'GOOD', 'FAIR'];
 const ACTIVE_MAINTENANCE = { where: { status: 'IN_PROGRESS' as const }, select: { id: true }, take: 1 };
 
 @Injectable()

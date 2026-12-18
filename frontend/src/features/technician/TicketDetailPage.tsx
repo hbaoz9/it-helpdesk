@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { HardwareSnapshot } from '../assets/HardwareSnapshot';
+import TechnicianInsight from './TechnicianInsight';
 import { Alert, Button, Descriptions, Input, Spin, Tag, Timeline, Typography } from 'antd';
 import { CheckOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -238,19 +238,7 @@ export default function TicketDetailPage() {
             </div>
           </section>
 
-          {ticket.asset && <section className="tech-card" style={{ marginBottom: 16, padding: 18 }}>
-            <h2 style={{ margin: '0 0 12px', fontSize: 16 }}>Tài sản liên quan</h2>
-            <Descriptions bordered column={1} size="small">
-              <Descriptions.Item label="Tài sản">{ticket.asset.assetTag} · {ticket.asset.name}</Descriptions.Item>
-              <Descriptions.Item label="Danh mục">{ticket.asset.category.name}</Descriptions.Item>
-              <Descriptions.Item label="Vị trí">{ticket.asset.location || '—'}</Descriptions.Item>
-              <Descriptions.Item label="Trạng thái">{ticket.asset.status.replaceAll('_', ' ')}</Descriptions.Item>
-              {(ticket.asset.manufacturer || ticket.asset.model) && <Descriptions.Item label="Hãng / Model (IT)">
-                {[ticket.asset.manufacturer, ticket.asset.model].filter(Boolean).join(' / ')}
-              </Descriptions.Item>}
-            </Descriptions>
-            <HardwareSnapshot snapshot={ticket.asset.hardware ?? null} />
-          </section>}
+          <TechnicianInsight key={ticket.id} ticket={ticket} />
 
           <div style={{ marginBottom: 16 }}>
             <TicketRemoteSupportPanel
