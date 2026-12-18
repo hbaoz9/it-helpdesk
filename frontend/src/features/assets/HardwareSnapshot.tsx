@@ -8,8 +8,11 @@ import { getHardwareAttention } from './hardwareAttention';
 const missing = 'Không có dữ liệu';
 
 function formatSize(value: string | null) {
-  if (value === null) return missing;
-  return `${(Number(value) / 1024 ** 3).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} GiB`;
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return missing;
+  const amount = Number(value) / 1024 ** 3;
+  if (!Number.isFinite(amount)) return missing;
+  if (amount > 0 && amount < 0.005) return '<0,01 GiB';
+  return `${amount.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} GiB`;
 }
 
 export function HardwareSnapshot({ snapshot, showHostname = false, attention = null }: {
@@ -33,8 +36,8 @@ export function HardwareSnapshot({ snapshot, showHostname = false, attention = n
         <Descriptions.Item label="CPU">{snapshot.cpuModel ?? missing}</Descriptions.Item>
         <Descriptions.Item label="Bộ xử lý logic">{snapshot.logicalCpus ?? missing}</Descriptions.Item>
         <Descriptions.Item label="RAM">{formatSize(snapshot.ramBytes)}</Descriptions.Item>
-        <Descriptions.Item label="Dung lượng ổ Windows">{formatSize(snapshot.capacityBytes)}</Descriptions.Item>
-        <Descriptions.Item label="Dung lượng còn trống">
+        <Descriptions.Item label="Dung lượng phân vùng Windows">{formatSize(snapshot.capacityBytes)}</Descriptions.Item>
+        <Descriptions.Item label="Còn trống trên phân vùng Windows">
           <Space wrap>
             {formatSize(snapshot.freeBytes)}
             {attention === 'low-disk' && <Tag color="orange" icon={<WarningOutlined />}>Ổ Windows sắp đầy</Tag>}

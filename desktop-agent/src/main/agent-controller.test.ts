@@ -34,6 +34,33 @@ describe('AgentController login cleanup', () => {
     vi.unstubAllGlobals();
   });
 
+  it('distinguishes an unsigned session and an owned unverified device without calling inventory', async () => {
+    const cookieSession = { cookies: { get: vi.fn(async () => []), set: vi.fn(), remove: vi.fn() } } as unknown as Session;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(getInputUrl(input)).pathname;
+      if (path.endsWith('/auth/login')) {
+        return Response.json({ user }, { headers: { 'set-cookie': 'it_helpdesk_session=fixture; Path=/api/v1' } });
+      }
+      if (path.endsWith('/auth/me')) return Response.json({ user });
+      if (path.endsWith('/remote-support/devices/my')) return Response.json({ devices: [
+        { id: 'verified', label: 'Verified', osName: null, active: true, verificationStatus: 'VERIFIED' },
+        { id: 'pending', label: 'Pending', osName: null, active: true, verificationStatus: 'PENDING' },
+      ] });
+      return Response.json({ sessions: [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AgentController(cookieSession, new RemoteInputExecutor(new NoOpInputPort()), () => {}, () => {});
+    expect(() => controller.prepareInventory('verified', false)).toThrow('SESSION_EXPIRED');
+    try {
+      await controller.login({ apiBaseUrl: 'http://localhost:3000/api/v1', email: user.email, password: 'fixture' });
+      expect(() => controller.prepareInventory('pending', false)).toThrow('DEVICE_UNVERIFIED');
+      expect(() => controller.prepareInventory('other', false)).toThrow('DEVICE_UNAVAILABLE');
+      expect(fetchMock.mock.calls.some(([input]) => getInputUrl(input).includes('/inventory/'))).toBe(false);
+    } finally {
+      await controller.logout();
+    }
+  });
+
   it('clears the authenticated session and leaves the Agent logged out when devices cannot load', async () => {
     let cookieValue: string | null = null;
     const cookieRemove = vi.fn(async () => {

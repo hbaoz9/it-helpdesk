@@ -42,6 +42,19 @@ export class AgentApiError extends Error {
   }
 }
 
+export class AgentConnectionError extends Error {}
+
+const connectionErrorCodes = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH',
+  'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET',
+]);
+
+function isConnectionFailure(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : null;
+  return typeof cause === 'object' && cause !== null && 'code' in cause &&
+    typeof cause.code === 'string' && connectionErrorCodes.has(cause.code);
+}
+
 import type { InventoryReceipt, InventorySubmission, InventoryTarget } from '../shared/hardware.js';
 
 interface SessionListResult {
@@ -282,12 +295,14 @@ export class AgentApiClient {
         signal: init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal,
       });
     } catch (error) {
+      if (init.signal?.aborted) init.signal.throwIfAborted();
       if (controller.signal.aborted) {
-        throw new Error('Backend không phản hồi đúng thời hạn.');
+        const TimeoutError = init.signal ? AgentConnectionError : Error;
+        throw new TimeoutError('Backend không phản hồi đúng thời hạn.');
       }
-      throw new Error(
-        error instanceof Error ? error.message : 'Không kết nối được Backend.',
-      );
+      const message = error instanceof Error ? error.message : 'Không kết nối được Backend.';
+      if (init.signal && isConnectionFailure(error)) throw new AgentConnectionError(message);
+      throw new Error(message);
     } finally {
       clearTimeout(timeout);
     }

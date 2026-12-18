@@ -4,6 +4,14 @@ import type {
   AgentSnapshot,
   WebRtcSignalPayload,
 } from './shared/contracts.js';
+import type { InventoryPreview, InventoryReceipt } from './shared/hardware.js';
+import type { InventoryIpcResult } from './shared/inventory-errors.js';
+
+async function unwrapInventory<T>(request: Promise<InventoryIpcResult<T>>): Promise<T> {
+  const result = await request;
+  if (!result.ok) throw new Error(result.code);
+  return result.value;
+}
 
 const bridge: AgentBridge = {
   login: (input) => ipcRenderer.invoke('agent:login', input),
@@ -12,9 +20,9 @@ const bridge: AgentBridge = {
   selectDevice: (deviceId) =>
     ipcRenderer.invoke('agent:select-device', deviceId),
   prepareInventory: (deviceId, includeHostname) =>
-    ipcRenderer.invoke('agent:inventory-prepare', { deviceId, includeHostname }),
+    unwrapInventory<InventoryPreview>(ipcRenderer.invoke('agent:inventory-prepare', { deviceId, includeHostname })),
   submitInventory: (deviceId, previewId, includeHostname) =>
-    ipcRenderer.invoke('agent:inventory-submit', { deviceId, previewId, includeHostname }),
+    unwrapInventory<InventoryReceipt>(ipcRenderer.invoke('agent:inventory-submit', { deviceId, previewId, includeHostname })),
   discardInventory: () => ipcRenderer.invoke('agent:inventory-discard'),
   approveSession: (sessionId) =>
     ipcRenderer.invoke('agent:approve-session', sessionId),

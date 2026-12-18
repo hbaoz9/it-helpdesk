@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { AgentBridge } from '../../shared/contracts';
 import type { HardwareReading, InventoryPreview } from '../../shared/hardware';
+import { inventoryFailureMessage } from '../../shared/inventory-errors';
+import { formatHardwareGiB } from '../utils/hardwareCapacity';
 
 interface InventoryPanelProps {
   bridge: AgentBridge;
@@ -8,49 +11,36 @@ interface InventoryPanelProps {
   deviceLabel: string | null;
   enabled: boolean;
   onError: (message: string | null) => void;
+  previewHost?: HTMLElement | null;
 }
 
-function formatBytes(value: string | undefined): string {
-  if (!value) return 'Không có dữ liệu';
-  const bytes = Number(value);
-  if (!Number.isFinite(bytes) || bytes < 0) return 'Không có dữ liệu';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let amount = bytes;
-  let unit = 0;
-  while (amount >= 1024 && unit < units.length - 1) {
-    amount /= 1024;
-    unit += 1;
-  }
-  return `${amount >= 10 || unit === 0 ? Math.round(amount) : amount.toFixed(1)} ${units[unit]}`;
-}
-
-function HardwareRow({ label, value }: { label: string; value: string | number | undefined }) {
+function HardwareRow({ label, value }: { label: string; value: string | number | undefined | null }) {
   return (
-    <div className="flex min-w-0 items-center justify-between gap-3 border-b border-[#E7EBF3] py-1 last:border-b-0">
-      <span className="shrink-0 font-display text-[9px] text-[#516BA4]">{label}</span>
-      <span className="min-w-0 truncate text-right font-mono-tech text-[9px] text-[#17243D]">
-        {value === undefined || value === '' ? 'Không có dữ liệu' : value}
-      </span>
+    <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-2 border-b border-[#E7EBF3] py-1.5 last:border-b-0">
+      <dt className="font-display text-[10px] leading-snug text-[#516BA4]">{label}</dt>
+      <dd className="text-right font-mono-tech text-[10px] leading-snug text-[#17243D] [overflow-wrap:anywhere]">
+        {value == null || value === '' ? 'Không có dữ liệu' : value}
+      </dd>
     </div>
   );
 }
 
 function HardwarePreview({ hardware }: { hardware: HardwareReading }) {
   return (
-    <div className="mt-2 rounded-md border border-[#C8D1E6] bg-[#F8FAFD] px-2.5 py-1.5" data-testid="inventory-preview">
+    <dl>
       <HardwareRow label="Tên máy" value={hardware.hostname} />
       <HardwareRow label="Hệ điều hành" value={[hardware.osName, hardware.osVersion].filter(Boolean).join(' ') || undefined} />
       <HardwareRow label="CPU" value={hardware.cpuModel} />
       <HardwareRow label="CPU logic" value={hardware.logicalCpus} />
-      <HardwareRow label="RAM" value={formatBytes(hardware.ramBytes)} />
-      <HardwareRow label="Ổ đĩa" value={formatBytes(hardware.capacityBytes)} />
-      <HardwareRow label="Còn trống" value={formatBytes(hardware.freeBytes)} />
+      <HardwareRow label="RAM" value={formatHardwareGiB(hardware.ramBytes)} />
+      <HardwareRow label="Dung lượng phân vùng Windows" value={formatHardwareGiB(hardware.capacityBytes)} />
+      <HardwareRow label="Còn trống trên phân vùng Windows" value={formatHardwareGiB(hardware.freeBytes)} />
       <HardwareRow label="Thiết bị" value={[hardware.manufacturer, hardware.model].filter(Boolean).join(' ') || undefined} />
-    </div>
+    </dl>
   );
 }
 
-export function InventoryPanel({ bridge, deviceId, deviceLabel, enabled, onError }: InventoryPanelProps) {
+export function InventoryPanel({ bridge, deviceId, deviceLabel, enabled, onError, previewHost }: InventoryPanelProps) {
   const [preview, setPreview] = useState<InventoryPreview | null>(null);
   const [includeHostname, setIncludeHostname] = useState(false);
   const [consented, setConsented] = useState(false);
@@ -94,7 +84,7 @@ export function InventoryPanel({ bridge, deviceId, deviceLabel, enabled, onError
       const next = await bridge.prepareInventory(deviceId, includeHostname);
       setPreview(next);
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Không thể đọc cấu hình thiết bị.');
+      onError(inventoryFailureMessage(error, 'prepare'));
     } finally {
       setBusy(false);
     }
@@ -109,7 +99,7 @@ export function InventoryPanel({ bridge, deviceId, deviceLabel, enabled, onError
       setPreview(null);
       setConsented(false);
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Không thể đồng bộ cấu hình thiết bị.');
+      onError(inventoryFailureMessage(error, 'submit'));
     } finally {
       setBusy(false);
     }
@@ -122,41 +112,52 @@ export function InventoryPanel({ bridge, deviceId, deviceLabel, enabled, onError
     void bridge.discardInventory();
   };
 
-  return (
+  const review = preview && (
+    <section className="my-2 flex min-w-0 max-h-[min(40dvh,340px)] shrink-0 flex-col rounded-lg border border-[#C8D1E6] bg-[#F8FAFD]" aria-label="Bản xem trước cấu hình phần cứng" data-testid="inventory-preview">
+      <header className="flex shrink-0 items-start justify-between gap-2 border-b border-[#E7EBF3] px-3 py-2">
+        <h2 className="font-display text-[11px] font-semibold text-[#2F4375]">Bản xem trước cấu hình</h2>
+        <span className="shrink-0 font-mono-tech text-[9px] text-[#92400E]">Còn {secondsLeft}s</span>
+      </header>
+      <div data-testid="inventory-preview-scroll" tabIndex={0} aria-label="Chi tiết cấu hình" role="region" className="min-h-0 grow overflow-y-auto px-3 py-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2F4375]">
+        <p className="mb-1 font-display text-[10px] leading-snug text-[#516BA4] [overflow-wrap:anywhere]">Tài sản liên kết: <strong className="text-[#17243D]">{preview.target.assetTag} · {preview.target.assetName}</strong></p>
+        <HardwarePreview hardware={preview.hardware} />
+      </div>
+      <footer className="shrink-0 border-t border-[#E7EBF3] px-3 py-2">
+        <label className="flex items-start gap-2 font-display text-[10px] leading-snug text-[#2F4375]">
+          <input type="checkbox" className="mt-0.5 shrink-0" checked={consented} onChange={(event) => setConsented(event.target.checked)} disabled={busy} />
+          Tôi đã đọc bản xem trước và đồng ý đồng bộ cấu hình này.
+        </label>
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+          <button type="button" data-testid="btn-cancel-inventory" onClick={cancelPreview} disabled={busy} className="rounded-md bg-[#EAEFF8] px-3 py-1.5 font-display text-[10px] font-semibold text-[#2F4375] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#2F4375]">Hủy</button>
+          <button type="button" data-testid="btn-submit-inventory" onClick={() => void submitConfiguration()} disabled={!consented || busy} className="rounded-md bg-[#1B6B52] px-3 py-1.5 font-display text-[10px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-[#2F4375]">{busy ? 'Đang gửi...' : 'Đồng ý gửi'}</button>
+        </div>
+      </footer>
+    </section>
+  );
+
+  return <>
     <section className="shrink-0 border-b border-[#B4BDDE]/70 py-2" aria-label="Cấu hình phần cứng" data-testid="inventory-panel">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-display text-[9px] font-semibold tracking-[0.08em] leading-none text-[#2F4375] uppercase">Cấu hình phần cứng</h2>
-          <p className="mt-1 truncate font-display text-[9px] text-[#516BA4]">{deviceLabel ?? 'Thiết bị đang chọn'}</p>
+          <p className="mt-1 font-display text-[9px] text-[#516BA4] [overflow-wrap:anywhere]">{deviceLabel ?? 'Thiết bị đang chọn'}</p>
         </div>
         {!preview ? (
           <button type="button" data-testid="btn-read-inventory" disabled={busy} onClick={() => void readConfiguration()} className="shrink-0 rounded-md bg-[#17243D] px-2.5 py-1.5 font-display text-[9px] font-semibold text-white transition-colors hover:bg-[#2F4375] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F4375]">
             {busy ? 'Đang đọc...' : 'Đọc cấu hình'}
           </button>
         ) : (
-          <span className="shrink-0 font-mono-tech text-[8px] text-[#B45309]">Còn {secondsLeft}s</span>
+          <span className="shrink-0 font-display text-[9px] text-[#2F4375]">Đang xem trước</span>
         )}
       </div>
 
-      {!preview ? (
+      {!preview && (
         <label className="mt-1.5 flex items-center gap-1.5 font-display text-[9px] text-[#2F4375]">
           <input type="checkbox" checked={includeHostname} onChange={(event) => setIncludeHostname(event.target.checked)} disabled={busy} />
           Đọc tên máy
         </label>
-      ) : (
-        <>
-          <HardwarePreview hardware={preview.hardware} />
-          <p className="mt-1.5 font-display text-[8.5px] leading-snug text-[#516BA4]">Tài sản liên kết: <strong className="text-[#17243D]">{preview.target.assetTag} · {preview.target.assetName}</strong></p>
-          <label className="mt-1.5 flex items-start gap-1.5 font-display text-[9px] leading-snug text-[#2F4375]">
-            <input type="checkbox" checked={consented} onChange={(event) => setConsented(event.target.checked)} disabled={busy} />
-            Tôi đã đọc bản xem trước và đồng ý đồng bộ cấu hình này.
-          </label>
-          <div className="mt-2 flex items-center justify-end gap-2">
-            <button type="button" data-testid="btn-cancel-inventory" onClick={cancelPreview} disabled={busy} className="rounded-md bg-[#EAEFF8] px-2.5 py-1.5 font-display text-[9px] font-semibold text-[#2F4375] disabled:opacity-50">Hủy</button>
-            <button type="button" data-testid="btn-submit-inventory" onClick={() => void submitConfiguration()} disabled={!consented || busy} className="rounded-md bg-[#1B6B52] px-2.5 py-1.5 font-display text-[9px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45">{busy ? 'Đang gửi...' : 'Đồng ý gửi'}</button>
-          </div>
-        </>
       )}
     </section>
-  );
+    {previewHost ? createPortal(review, previewHost) : review}
+  </>;
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { HardwareReading, InventoryPreview, InventoryReceipt, InventorySubmission, InventoryTarget } from '../shared/hardware.js';
+import { InventoryOperationError } from '../shared/inventory-errors.js';
 import { collectHardware } from './hardware-collector.js';
 
 interface InventoryApi {
@@ -60,13 +61,13 @@ export class InventoryPreviewSession {
     const request = this.request;
     if (!preview || !request || this.api !== api || this.deviceId !== deviceId ||
         preview.id !== previewId || preview.expiresAt <= Date.now() || this.submitting) {
-      throw new Error('Bản xem trước không còn hợp lệ. Hãy đọc cấu hình lại.');
+      throw new InventoryOperationError('PREVIEW_INVALID', 'Bản xem trước không còn hợp lệ. Hãy đọc cấu hình lại.');
     }
     const hardware = { ...preview.hardware };
     if (!includeHostname) delete hardware.hostname;
     // After an uncertain response, a manual retry must use the same payload.
     if (this.submission && hardware.hostname !== this.submission.hardware.hostname) {
-      throw new Error('Hãy đọc lại cấu hình trước khi thay đổi lựa chọn gửi.');
+      throw new InventoryOperationError('PREVIEW_INVALID', 'Hãy đọc lại cấu hình trước khi thay đổi lựa chọn gửi.');
     }
     this.submission ??= {
       submissionId: preview.id, linkId: preview.target.linkId, baseRevision: preview.target.revision,
