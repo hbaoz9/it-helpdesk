@@ -6,10 +6,13 @@ import {
   Card,
   Checkbox,
   Col,
+  Collapse,
   Descriptions,
   Drawer,
+  Dropdown,
   Empty,
   Form,
+  Grid,
   Input,
   Modal,
   Progress,
@@ -82,6 +85,7 @@ import type {
 } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/useAuth';
 import '../../styles/InternalWorkspace.css';
+import './AssetPages.css';
 
 const statusLabels: Record<AssetStatus, string> = {
   AVAILABLE: 'Khả dụng',
@@ -128,6 +132,20 @@ function AssetStatusTag({ asset }: { asset: AssetRecord }) {
     if (reason) return <Tag color="orange" icon={reason === inspectionReason ? <WarningOutlined /> : undefined}>{reason}</Tag>;
   }
   return <Tag color={statusColors[asset.status]}>{statusLabels[asset.status]}</Tag>;
+}
+
+function AssetIdentity({ asset }: { asset: AssetRecord }) {
+  return <div className="asset-identity">
+    <Typography.Text strong ellipsis={{ tooltip: true }}>{asset.name}</Typography.Text>
+    <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>{asset.code}</Typography.Text>
+  </div>;
+}
+
+function assetTableWidth(columns: ColumnsType<AssetRecord>, viewport: ReturnType<typeof Grid.useBreakpoint>) {
+  return columns.reduce((total, column) => (
+    typeof column.width === 'number' && (!column.responsive || column.responsive.some((size) => viewport[size]))
+      ? total + column.width : total
+  ), 0);
 }
 
 const maintenanceStatusLabels: Record<MaintenanceStatus, string> = {
@@ -383,6 +401,7 @@ export function AssetDashboardPage() {
 }
 
 export function MyAssignedAssetsPage() {
+  const viewport = Grid.useBreakpoint();
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedAssetId = searchParams.get('asset');
@@ -397,13 +416,12 @@ export function MyAssignedAssetsPage() {
   }, []);
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
   const columns: ColumnsType<AssetRecord> = [
-    { title: 'Mã tài sản', dataIndex: 'code', render: (v) => <strong className="iw-ticket-code">{v}</strong> },
-    { title: 'Tên tài sản', dataIndex: 'name' },
-    { title: 'Danh mục', render: (_, x) => x.category.name || '—' },
-    { title: 'Thương hiệu / Model', render: (_, x) => [x.brand, x.model].filter(Boolean).join(' / ') || '—' },
-    { title: 'Ngày cấp', render: (_, x) => dateText(x.currentAssignment?.assignedDate) },
-    { title: 'Trạng thái', render: (_, asset) => <AssetStatusTag asset={asset} /> },
-    { title: 'Thao tác', render: (_, asset) => <Space wrap>
+    { title: 'Tài sản', width: 215, render: (_, asset) => <AssetIdentity asset={asset} /> },
+    { title: 'Danh mục', width: 140, ellipsis: true, responsive: ['lg'], render: (_, x) => x.category.name || '—' },
+    { title: 'Thương hiệu / Model', width: 175, ellipsis: true, responsive: ['xl'], render: (_, x) => [x.brand, x.model].filter(Boolean).join(' / ') || '—' },
+    { title: 'Ngày cấp', width: 110, responsive: ['md'], render: (_, x) => dateText(x.currentAssignment?.assignedDate) },
+    { title: 'Trạng thái', width: 150, render: (_, asset) => <AssetStatusTag asset={asset} /> },
+    { title: 'Thao tác', width: 205, render: (_, asset) => <Space wrap>
       <Button icon={<EyeOutlined />} onClick={() => setSearchParams((current) => { current.set('asset', asset.id); return current; })}>Chi tiết</Button>
       {asset.currentAssignment && <Link to={`/requester/tickets/new?assetId=${encodeURIComponent(asset.id)}`}>Báo sự cố</Link>}
     </Space> },
@@ -411,8 +429,8 @@ export function MyAssignedAssetsPage() {
   return <div className="iw-stack">
     <PageHeader title="Tài sản của tôi" subtitle="Chỉ hiển thị tài sản đang được cấp cho tài khoản của bạn" actions={<Button icon={<ReloadOutlined />} onClick={() => void load()}>Làm mới</Button>} />
     {error && <Alert type="error" showIcon message="Không tải được danh sách" description={error} />}
-    <Card><Table rowKey="id" columns={columns} dataSource={assets} loading={loading} locale={{ emptyText: 'Bạn chưa được cấp tài sản nào' }} pagination={{ pageSize: 10 }} /></Card>
-    <Drawer title={selectedAsset?.name ?? 'Chi tiết tài sản'} open={Boolean(selectedAsset)} onClose={() => setSearchParams((current) => { current.delete('asset'); return current; }, { replace: true })} width={520}>
+    <Card className="asset-table-card"><Table size="small" tableLayout="fixed" scroll={{ x: assetTableWidth(columns, viewport) }} rowKey="id" columns={columns} dataSource={assets} loading={loading} locale={{ emptyText: 'Bạn chưa được cấp tài sản nào' }} pagination={{ pageSize: 10 }} /></Card>
+    <Drawer title={selectedAsset?.name ?? 'Chi tiết tài sản'} open={Boolean(selectedAsset)} onClose={() => setSearchParams((current) => { current.delete('asset'); return current; }, { replace: true })} width="min(520px, 100vw)">
       {selectedAsset && <>
       <Descriptions title="Thông tin IT xác nhận" bordered column={1} size="small">
         <Descriptions.Item label="Mã tài sản">{selectedAsset.code}</Descriptions.Item>
@@ -472,20 +490,35 @@ function AssetEditor({ open, asset, categories, onCancel, onSave }: {
   }, [asset, form, open]);
   return <Modal title={asset ? 'Chỉnh sửa tài sản' : 'Thêm tài sản'} open={open} onCancel={onCancel} footer={null} destroyOnHidden>
     <Form form={form} layout="vertical" onFinish={onSave}>
-      <Form.Item name="code" label="Mã tài sản"><Input placeholder="Để trống để tạo tự động" /></Form.Item>
+      <Typography.Title level={5}>Bắt buộc</Typography.Title>
       <Form.Item name="name" label="Tên tài sản" rules={[{ required: true, message: 'Vui lòng nhập tên tài sản' }]}><Input /></Form.Item>
       <Form.Item name="categoryId" label="Danh mục" rules={[{ required: true, message: 'Vui lòng chọn danh mục' }]}>
         <Select options={categories.filter((item) => item.active).map((item) => ({ value: item.id, label: item.name }))} />
       </Form.Item>
-      <Row gutter={12}><Col span={12}><Form.Item name="brand" label="Thương hiệu"><Input /></Form.Item></Col><Col span={12}><Form.Item name="model" label="Model"><Input /></Form.Item></Col></Row>
-      <Form.Item name="serialNumber" label="Serial number"><Input /></Form.Item>
+      <Typography.Title level={5}>Quản lý tài sản</Typography.Title>
       <Form.Item name="condition" label="Tình trạng thiết bị">
         <Select allowClear options={Object.entries(conditionLabels).map(([value, label]) => ({ value, label }))} />
       </Form.Item>
       <Form.Item name="location" label="Vị trí"><Input /></Form.Item>
-      <Form.Item name="sharedReportable" label="Cho phép mọi Requester báo lỗi khi thiết bị chưa được cấp phát" valuePropName="checked"><Checkbox /></Form.Item>
-      <Row gutter={12}><Col span={12}><Form.Item name="purchaseDate" label="Ngày mua"><Input type="date" /></Form.Item></Col><Col span={12}><Form.Item name="warrantyExpiration" label="Hết bảo hành"><Input type="date" /></Form.Item></Col></Row>
-      <Form.Item name="description" label="Ghi chú"><Input.TextArea rows={3} /></Form.Item>
+      <Form.Item name="warrantyExpiration" label="Hết bảo hành"><Input type="date" /></Form.Item>
+      <Collapse className="asset-editor-options" items={[{
+        key: 'optional',
+        label: 'Thông tin tùy chọn',
+        forceRender: true,
+        children: <>
+          <Form.Item name="code" label="Mã tài sản"><Input placeholder={asset ? undefined : 'Để trống để tạo tự động'} /></Form.Item>
+          <Row gutter={12}>
+            <Col xs={24} sm={12}><Form.Item name="brand" label="Thương hiệu"><Input /></Form.Item></Col>
+            <Col xs={24} sm={12}><Form.Item name="model" label="Model"><Input /></Form.Item></Col>
+          </Row>
+          <Form.Item name="serialNumber" label="Serial number"><Input /></Form.Item>
+          <Form.Item name="purchaseDate" label="Ngày mua"><Input type="date" /></Form.Item>
+          <Form.Item name="description" label="Ghi chú"><Input.TextArea rows={3} /></Form.Item>
+          <Form.Item name="sharedReportable" valuePropName="checked">
+            <Checkbox>Cho phép mọi Requester báo lỗi khi thiết bị chưa được cấp phát</Checkbox>
+          </Form.Item>
+        </>,
+      }]} />
       <Button type="primary" htmlType="submit">Lưu tài sản</Button>
     </Form>
   </Modal>;
@@ -583,64 +616,76 @@ function AssetDetailDrawer({ assetId, open, onClose, isAdmin, onEdit, onChanged 
   };
   const recentIncidentCount = asset?.id === assetId ? (asset?.recentIncidentCount ?? 0) : 0;
   return <>
-    <Drawer title={asset?.name ?? 'Chi tiết tài sản'} open={open} onClose={() => { setSelectedHistory(null); onClose(); }} width={760}>
+    <Drawer title={asset?.name ?? 'Chi tiết tài sản'} open={open} onClose={() => { setSelectedHistory(null); onClose(); }} width="min(760px, 100vw)" className="asset-detail">
     {error && <Alert type="error" showIcon message="Không tải được chi tiết" description={error} action={<Button size="small" onClick={() => void load()}>Thử lại</Button>} />}
-    {loading && !asset ? <Card loading /> : asset && <>
+    {(!asset || asset.id !== assetId) ? (loading && <Card loading />) : <>
       <Space wrap style={{ marginBottom: 16 }}>
         <AssetStatusTag asset={asset} />
         <Typography.Text code>{asset.code}</Typography.Text>
         {isAdmin && <Button icon={<EditOutlined />} onClick={() => onEdit(asset)}>Chỉnh sửa</Button>}
-        {isAdmin && <Select
-          value={asset.status}
-          style={{ minWidth: 180 }}
-          options={Object.entries(statusLabels).map(([value, label]) => ({
-            value,
-            label,
-            disabled: value === 'ASSIGNED' || value === 'UNDER_MAINTENANCE',
-          }))}
-          onChange={changeStatus}
-        />}
+        {isAdmin && <Dropdown trigger={['click']} menu={{
+          items: Object.entries(statusLabels)
+            .filter(([value]) => value !== asset.status && value !== 'ASSIGNED' && value !== 'UNDER_MAINTENANCE')
+            .map(([key, label]) => ({ key, label })),
+          onClick: ({ key }) => changeStatus(key as AssetStatus),
+        }}><Button>Đổi trạng thái</Button></Dropdown>}
       </Space>
       <Tabs items={[
-        { key: 'info', label: 'Thông tin', children: <Descriptions title="Thông tin IT xác nhận" bordered column={1} size="small">
-          <Descriptions.Item label="Mã">{asset.code}</Descriptions.Item>
-          <Descriptions.Item label="Danh mục">{asset.category.name || '—'}</Descriptions.Item>
-          <Descriptions.Item label="Thương hiệu / Model">{[asset.brand, asset.model].filter(Boolean).join(' / ') || '—'}</Descriptions.Item>
-          <Descriptions.Item label="Serial number">{asset.serialNumber || '—'}</Descriptions.Item>
+        { key: 'info', label: 'Tổng quan', children: <>
+          <Descriptions title="Thông tin IT xác nhận" bordered column={1} size="small">
+          <Descriptions.Item label="Người đang sử dụng">{asset.currentAssignment?.assignedUser.fullName ?? '—'}</Descriptions.Item>
           <Descriptions.Item label="Tình trạng">{asset.condition ? conditionLabels[asset.condition] : '—'}</Descriptions.Item>
-          <Descriptions.Item label="Vị trí">{asset.location || '—'}</Descriptions.Item>
-          <Descriptions.Item label="Ngày mua">{dateText(asset.purchaseDate)}</Descriptions.Item>
           <Descriptions.Item label="Hết bảo hành">
             <Space wrap>
               {warrantyDateText(asset.warrantyExpiration)}
-              {asset.id === assetId && asset.warrantyAttention === 'expiring' &&
-                <Tag color="gold" icon={<CalendarOutlined />}>Sắp hết hạn</Tag>}
-              {asset.id === assetId && asset.warrantyAttention === 'expired' &&
-                <Tag icon={<CalendarOutlined />}>Đã hết hạn</Tag>}
+              {asset.warrantyAttention === 'expiring' && <Tag color="gold" icon={<CalendarOutlined />}>Sắp hết hạn</Tag>}
+              {asset.warrantyAttention === 'expired' && <Tag icon={<CalendarOutlined />}>Đã hết hạn</Tag>}
             </Space>
           </Descriptions.Item>
-          <Descriptions.Item label="Ghi chú">{asset.description || '—'}</Descriptions.Item>
-          <Descriptions.Item label="Người đang sử dụng">{asset.currentAssignment?.assignedUser.fullName ?? '—'}</Descriptions.Item>
-        </Descriptions> },
-        { key: 'maintenance', label: `Bảo trì (${maintenance.length})`, children: <Table size="small" rowKey="id" dataSource={maintenance} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có lịch sử bảo trì' }} columns={[
-          { title: 'Nội dung', dataIndex: 'title' },
-          { title: 'Trạng thái', dataIndex: 'status', render: (value: MaintenanceStatus) => <Tag>{maintenanceStatusLabels[value]}</Tag> },
-          { title: 'Ngày', render: (_, item) => dateText(item.scheduledAt ?? item.startDate) },
-        ]} /> },
-        { key: 'tickets', label: `Sự cố (${tickets.length})`, children: <>
+          </Descriptions>
+          <Collapse className="asset-detail-section" size="small" items={[{
+            key: 'it-details',
+            label: 'Thông tin IT bổ sung',
+            children: <Descriptions column={1} size="small">
+              <Descriptions.Item label="Danh mục">{asset.category.name || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Thương hiệu / Model">{[asset.brand, asset.model].filter(Boolean).join(' / ') || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Serial number">{asset.serialNumber || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Vị trí">{asset.location || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Ngày mua">{dateText(asset.purchaseDate)}</Descriptions.Item>
+              <Descriptions.Item label="Ghi chú">{asset.description || '—'}</Descriptions.Item>
+            </Descriptions>,
+          }]} />
+          {open && <AssetHardwarePanel key={asset.id} assetId={asset.id} />}
+          {open && isAdmin && <section className="asset-detail-section">
+            <Typography.Title level={5}>Thiết bị hỗ trợ</Typography.Title>
+            <AssetDeviceLinkPanel key={asset.id} assetId={asset.id} />
+          </section>}
+        </> },
+        { key: 'activity', label: 'Hoạt động', children: <>
+          <Typography.Title level={5}>Sự cố ({tickets.length})</Typography.Title>
           {recentIncidentCount >= 3 && (
             <Tag color="orange" icon={<WarningOutlined />} style={{ marginBottom: 8 }}>
               {recentIncidentCount} sự cố trong 30 ngày qua
             </Tag>
           )}
-          <Table size="small" rowKey="id" dataSource={tickets} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có sự cố liên quan' }} columns={[
+          <Table size="small" scroll={{ x: 'max-content' }} rowKey="id" dataSource={tickets} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có sự cố liên quan' }} columns={[
           { title: 'Mã yêu cầu', dataIndex: 'code' },
           { title: 'Tiêu đề', dataIndex: 'title' },
           { title: 'Trạng thái', dataIndex: 'status', render: (value: string) => value.replaceAll('_', ' ') },
           { title: 'Ngày tạo', dataIndex: 'createdAt', render: historyDateTimeText },
         ]} />
+          <section className="asset-detail-section">
+            <Typography.Title level={5}>Bảo trì ({maintenance.length})</Typography.Title>
+            <Table size="small" scroll={{ x: 'max-content' }} rowKey="id" dataSource={maintenance} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có lịch sử bảo trì' }} columns={[
+              { title: 'Nội dung', dataIndex: 'title' },
+              { title: 'Trạng thái', dataIndex: 'status', render: (value: MaintenanceStatus) => <Tag>{maintenanceStatusLabels[value]}</Tag> },
+              { title: 'Ngày', render: (_, item) => dateText(item.scheduledAt ?? item.startDate) },
+            ]} />
+          </section>
         </> },
-        { key: 'history', label: `Lịch sử (${history.length})`, children: <Table size="small" rowKey="id" dataSource={history} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có lịch sử' }} columns={[
+        { key: 'history', label: 'Lịch sử', children: <>
+          <Typography.Title level={5}>Thay đổi tài sản ({history.length})</Typography.Title>
+          <Table size="small" scroll={{ x: 'max-content' }} rowKey="id" dataSource={history} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có lịch sử' }} columns={[
           { title: 'Sự kiện', dataIndex: 'type', render: (value: string) => historyActionLabel(value) },
           { title: 'Chi tiết', render: (_, item) => {
             const activity = formatHistoryActivity(item);
@@ -648,21 +693,17 @@ function AssetDetailDrawer({ assetId, open, onClose, isAdmin, onEdit, onChanged 
           } },
           { title: 'Người thực hiện', render: (_, item) => item.actor?.fullName ?? '—' },
           { title: 'Thời gian', dataIndex: 'createdAt', render: historyDateTimeText },
-        ]} /> },
-        ...(open && asset.id === assetId ? [{
-          key: 'hardware', label: 'Cấu hình phần cứng',
-          children: <AssetHardwarePanel key={asset.id} assetId={asset.id} />,
-        }] : []),
-        ...(isAdmin && open && asset.id === assetId ? [{
-          key: 'device-link', label: 'Thiết bị hỗ trợ',
-          children: <AssetDeviceLinkPanel key={asset.id} assetId={asset.id} />,
-        }] : []),
-        ...(canSeeAssignments ? [{ key: 'assignments', label: `Phân công (${assignments.length})`, children: <Table size="small" rowKey="id" dataSource={assignments} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có lịch sử phân công' }} columns={[
+        ]} />
+        {canSeeAssignments && <section className="asset-detail-section">
+          <Typography.Title level={5}>Phân công và hoàn trả ({assignments.length})</Typography.Title>
+          <Table size="small" scroll={{ x: 'max-content' }} rowKey="id" dataSource={assignments} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có lịch sử phân công' }} columns={[
           { title: 'Người nhận', render: (_, item) => item.assignedUser.fullName },
           { title: 'Ngày cấp', dataIndex: 'assignedDate', render: dateText },
           { title: 'Ngày trả', dataIndex: 'returnDate', render: dateText },
           { title: 'Trạng thái', render: (_, item) => <Tag color={item.status === 'ACTIVE' ? 'blue' : 'default'}>{item.status === 'ACTIVE' ? 'Đang dùng' : 'Đã trả'}</Tag> },
-        ]} /> }] : []),
+        ]} />
+        </section>}
+        </> },
       ]} />
     </>}
     </Drawer>
@@ -671,6 +712,7 @@ function AssetDetailDrawer({ assetId, open, onClose, isAdmin, onEdit, onChanged 
 }
 
 export function AssetInventoryPage() {
+  const viewport = Grid.useBreakpoint();
   const { user } = useAuth();
   const isAdmin = user?.roles.includes('ADMIN') ?? false;
   const [result, setResult] = useState<AssetListResult>({ items: [], total: 0, page: 1, limit: 10 });
@@ -712,13 +754,12 @@ export function AssetInventoryPage() {
     } catch (e) { message.error(errorText(e, 'Không thể lưu tài sản')); }
   };
   const columns: ColumnsType<AssetRecord> = [
-    { title: 'Mã tài sản', dataIndex: 'code', render: (value) => <strong className="iw-ticket-code">{value}</strong> },
-    { title: 'Tên tài sản', dataIndex: 'name' },
-    { title: 'Danh mục', render: (_, item) => item.category.name || '—' },
-    { title: 'Vị trí', dataIndex: 'location', render: (value) => value || '—' },
-    { title: 'Người sử dụng', render: (_, item) => item.currentAssignment?.assignedUser.fullName ?? '—' },
-    { title: 'Trạng thái', render: (_, asset) => <AssetStatusTag asset={asset} /> },
-    { title: 'Thao tác', key: 'action', render: (_, item) => <Button icon={<EyeOutlined />} onClick={() => setDetailId(item.id)}>Chi tiết</Button> },
+    { title: 'Tài sản', width: 215, render: (_, asset) => <AssetIdentity asset={asset} /> },
+    { title: 'Danh mục', width: 130, ellipsis: true, responsive: ['lg'], render: (_, item) => item.category.name || '—' },
+    { title: 'Vị trí', width: 120, ellipsis: true, responsive: ['xl'], dataIndex: 'location', render: (value) => value || '—' },
+    { title: 'Người sử dụng', width: 160, ellipsis: true, responsive: ['md'], render: (_, item) => item.currentAssignment?.assignedUser.fullName ?? '—' },
+    { title: 'Trạng thái', width: 150, render: (_, asset) => <AssetStatusTag asset={asset} /> },
+    { title: 'Thao tác', width: 116, key: 'action', render: (_, item) => <Button icon={<EyeOutlined />} onClick={() => setDetailId(item.id)}>Chi tiết</Button> },
   ];
   return <div className="iw-stack">
     <PageHeader title="Kho tài sản CNTT" subtitle="Tra cứu danh mục tài sản và thông tin sử dụng" actions={<>
@@ -726,8 +767,8 @@ export function AssetInventoryPage() {
       {isAdmin && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditAsset(null); setEditorOpen(true); }}>Thêm tài sản</Button>}
     </>} />
     {error && <Alert type="error" showIcon message="Không tải được dữ liệu" description={error} action={<Button size="small" onClick={() => void load()}>Thử lại</Button>} />}
-    <Card>
-      <Space wrap style={{ marginBottom: 16 }}>
+    <Card className="asset-table-card">
+      <div className="asset-filters">
         <Input.Search
           value={searchDraft}
           onChange={(event) => {
@@ -745,8 +786,8 @@ export function AssetInventoryPage() {
         />
         <Select allowClear value={categoryId || undefined} placeholder="Tất cả danh mục" style={{ width: 200 }} options={categories.map((item) => ({ value: item.id, label: item.name }))} onChange={(value) => { setCategoryId(value ?? ''); setPage(1); }} />
         <Select allowClear value={status || undefined} placeholder="Tất cả trạng thái" style={{ width: 190 }} options={Object.entries(statusLabels).map(([value, label]) => ({ value, label }))} onChange={(value) => { setStatus(value ?? ''); setPage(1); }} />
-      </Space>
-      <Table rowKey="id" columns={columns} dataSource={result.items} loading={loading} pagination={{ current: page, pageSize: 10, total: result.total, onChange: (value) => setPage(value) }} locale={{ emptyText: 'Không có tài sản phù hợp' }} />
+      </div>
+      <Table size="small" tableLayout="fixed" scroll={{ x: assetTableWidth(columns, viewport) }} rowKey="id" columns={columns} dataSource={result.items} loading={loading} pagination={{ current: page, pageSize: 10, total: result.total, onChange: (value) => setPage(value) }} locale={{ emptyText: 'Không có tài sản phù hợp' }} />
     </Card>
     <AssetDetailDrawer assetId={detailId} open={Boolean(detailId)} onClose={() => setDetailId(null)} isAdmin={isAdmin} onEdit={(asset) => { setEditAsset(asset); setEditorOpen(true); }} onChanged={() => void load()} />
     <AssetEditor open={editorOpen} asset={editAsset} categories={categories} onCancel={() => { setEditorOpen(false); setEditAsset(null); }} onSave={saveAsset} />

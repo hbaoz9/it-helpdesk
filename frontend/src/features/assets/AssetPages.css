@@ -1,0 +1,33 @@
+.asset-table-card, .asset-detail .ant-tabs-content-holder {
+  min-width: 0;
+}
+
+.asset-table-card .ant-table-cell {
+  white-space: nowrap;
+}
+
+.asset-identity {
+  display: grid;
+  width: 192px;
+  gap: 2px;
+}
+
+.asset-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.asset-filters > * {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.asset-editor-options, .asset-detail-section {
+  margin-block: 16px;
+}
+
+.asset-detail .ant-descriptions-item-content {
+  overflow-wrap: anywhere;
+}
