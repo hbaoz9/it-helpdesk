@@ -1,0 +1,177 @@
+/* ==========================================================================
+   SmartDesk LoginForm — Clean Enterprise SaaS Form Styling
+   ========================================================================== */
+
+.lf-wrap {
+  width: 100%;
+  max-width: 416px;
+}
+
+.lf-header {
+  margin-bottom: 26px;
+}
+
+.lf-eyebrow {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #2165ed;
+}
+
+.lf-title {
+  margin: 8px 0 8px;
+  font-size: clamp(26px, 2.35vw, 33px);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.024em;
+  color: #17345e;
+}
+
+.lf-description {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.62;
+  color: #5b6f8e;
+}
+
+.lf-alert {
+  margin: 0 0 18px;
+  border-radius: 12px;
+}
+
+.lf-form .ant-form-item {
+  margin-bottom: 18px;
+}
+
+.lf-form .ant-form-item-label > label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1e3a63;
+}
+
+.lf-form .ant-input-affix-wrapper {
+  min-height: 48px;
+  padding: 6px 14px;
+  border-radius: 12px;
+  border-color: #d5e2f4;
+  background: #f9fbff;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.lf-form .ant-input-affix-wrapper:hover {
+  border-color: #8eb7f9;
+  background: #ffffff;
+}
+
+.lf-form .ant-input-affix-wrapper-focused,
+.lf-form .ant-input-affix-wrapper:focus-within {
+  border-color: #2165ed;
+  background: #ffffff;
+  box-shadow: 0 0 0 3.5px rgba(33, 101, 237, 0.13);
+}
+
+.lf-form .ant-input-affix-wrapper input.ant-input {
+  background: transparent;
+  color: #17345e;
+  font-size: 14.5px;
+}
+
+.lf-form .ant-input-prefix {
+  color: #6b84a8;
+  margin-right: 10px;
+  font-size: 15px;
+}
+
+.lf-form .ant-input-affix-wrapper:focus-within .ant-input-prefix {
+  color: #2165ed;
+}
+
+.lf-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -2px 0 22px;
+}
+
+.lf-options .ant-checkbox-wrapper {
+  color: #465d7f;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.lf-forgot-btn.ant-btn {
+  padding: 0;
+  height: auto;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #2165ed;
+}
+
+.lf-forgot-btn.ant-btn:hover {
+  color: #174baa !important;
+}
+
+.lf-submit-btn.ant-btn-primary {
+  height: 48px;
+  border-radius: 12px;
+  border: none;
+  background: linear-gradient(135deg, #2b73ff 0%, #2165ed 58%, #174baa 100%);
+  box-shadow: 0 10px 22px rgba(33, 101, 237, 0.26);
+  font-size: 15px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.lf-submit-btn.ant-btn-primary:not(:disabled):hover {
+  background: linear-gradient(135deg, #357cff 0%, #1d5ee3 58%, #154399 100%);
+  box-shadow: 0 14px 26px rgba(33, 101, 237, 0.32);
+  transform: translateY(-1px);
+}
+
+.lf-footer-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #ebf1fa;
+}
+
+.lf-note-icon {
+  color: #2165ed;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.lf-account-note {
+  margin: 0;
+  color: #637796;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.lf-account-note strong {
+  color: #17345e;
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .lf-options {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lf-submit-btn.ant-btn-primary,
+  .lf-form .ant-input-affix-wrapper {
+    transition: none;
+  }
+}

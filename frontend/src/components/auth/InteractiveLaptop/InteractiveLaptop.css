@@ -1,0 +1,863 @@
+/* ==========================================================================
+   SmartDesk Interactive 3D Laptop — Bright Glossy SaaS Scene & Display States
+   Palette: Primary #2165ED, Deep #174BAA, Light #EAF3FF, White #FFFFFF, Ink #17345E
+   ========================================================================== */
+
+.il-root {
+  position: relative;
+  width: 100%;
+  min-height: 330px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1200px;
+  user-select: none;
+}
+
+/* 1. Ambient Silk Waves & 3D Decorative Props */
+.il-scene-decor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.il-scene-waves {
+  position: absolute;
+  inset: -14% -12%;
+  width: 124%;
+  height: 128%;
+  opacity: 0.92;
+}
+
+.il-ambient-halo {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 82%;
+  height: 76%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(66, 142, 255, 0.34) 0%,
+    rgba(155, 201, 255, 0.2) 48%,
+    rgba(255, 255, 255, 0) 74%
+  );
+  transition: background 0.4s ease, transform 0.4s ease;
+}
+
+.il-root.is-visual-password-focus .il-ambient-halo {
+  background: radial-gradient(
+    circle,
+    rgba(23, 75, 170, 0.38) 0%,
+    rgba(33, 101, 237, 0.2) 50%,
+    rgba(255, 255, 255, 0) 75%
+  );
+}
+
+.il-root.is-visual-success .il-ambient-halo {
+  background: radial-gradient(
+    circle,
+    rgba(16, 185, 129, 0.28) 0%,
+    rgba(56, 189, 248, 0.22) 50%,
+    rgba(255, 255, 255, 0) 75%
+  );
+}
+
+.il-root.is-visual-error .il-ambient-halo {
+  background: radial-gradient(
+    circle,
+    rgba(245, 158, 11, 0.26) 0%,
+    rgba(239, 68, 68, 0.14) 48%,
+    rgba(255, 255, 255, 0) 75%
+  );
+}
+
+.il-desk-plane {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 4px;
+  height: 54px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    rgba(255, 255, 255, 0.85) 0%,
+    rgba(218, 235, 255, 0.5) 55%,
+    rgba(255, 255, 255, 0) 80%
+  );
+}
+
+/* Floating Light Motes & Soft Glass Orb */
+.il-mote {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 15%, #7ab8ff 100%);
+  box-shadow: 0 0 12px rgba(33, 101, 237, 0.35);
+  animation: ilMoteDrift 5.6s ease-in-out infinite;
+}
+
+.il-mote-1 {
+  width: 9px;
+  height: 9px;
+  top: 12%;
+  left: 14%;
+}
+
+.il-mote-2 {
+  width: 7px;
+  height: 7px;
+  top: 18%;
+  right: 13%;
+  animation-delay: -1.8s;
+}
+
+.il-mote-3 {
+  width: 6px;
+  height: 6px;
+  bottom: 34%;
+  left: 8%;
+  animation-delay: -3.2s;
+}
+
+.il-floating-orb {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  top: 6%;
+  right: 18%;
+  border-radius: 50%;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(191, 220, 255, 0.65) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 10px 22px rgba(33, 101, 237, 0.14);
+  animation: ilMoteDrift 6.8s ease-in-out infinite;
+}
+
+@keyframes ilMoteDrift {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+/* Desk Companion Props (Plant & Headphones) */
+.il-prop-plant {
+  position: absolute;
+  left: 1%;
+  bottom: 14px;
+  width: clamp(78px, 19%, 106px);
+  z-index: 1;
+  animation: ilPropFloat 7.2s ease-in-out infinite;
+}
+
+.il-prop-headphones {
+  position: absolute;
+  right: 0%;
+  bottom: 12px;
+  width: clamp(82px, 20%, 112px);
+  z-index: 3;
+  animation: ilPropFloat 6.6s ease-in-out -2.2s infinite;
+}
+
+.il-prop-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 8px 16px rgba(23, 75, 170, 0.12));
+}
+
+@keyframes ilPropFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+/* 2. 3D Laptop Assembly */
+.il-stage-entry {
+  position: relative;
+  z-index: 2;
+  width: min(100%, 406px);
+  padding: 8px 26px 14px;
+}
+
+.il-float-carrier.is-floating {
+  animation: ilLaptopIdleFloat 5.2s ease-in-out infinite;
+}
+
+@keyframes ilLaptopIdleFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.il-laptop-3d {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+/* Glossy Royal-Blue Lid Frame */
+.il-lid-frame {
+  position: relative;
+  padding: 13px 12px 12px;
+  border-radius: 18px 18px 10px 10px;
+  background: linear-gradient(145deg, #3584ff 0%, #2165ed 54%, #174baa 100%);
+  border: 1.5px solid rgba(191, 222, 255, 0.72);
+  box-shadow:
+    5px 6px 0 #144196,
+    0 20px 42px rgba(23, 75, 170, 0.25),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.55);
+}
+
+.il-lid-camera {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: -5px 0 6px;
+}
+
+.il-camera-lens {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #0d2e6e;
+  box-shadow: inset 0 0 0 1px rgba(147, 197, 253, 0.5);
+}
+
+.il-camera-led {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #7dd3fc;
+  box-shadow: 0 0 6px rgba(125, 211, 252, 0.9);
+}
+
+/* 3. Interactive Laptop Screen Viewport */
+.il-screen-viewport {
+  position: relative;
+  height: 204px;
+  border-radius: 11px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(circle at 82% 16%, rgba(255, 255, 255, 0.34) 0%, transparent 52%),
+    linear-gradient(145deg, #6ab2ff 0%, #3b89ff 52%, #2165ed 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
+  color: #ffffff;
+  transition: background 0.36s ease;
+}
+
+.il-screen-viewport.is-state-email-focus,
+.il-screen-viewport.is-state-email-typing,
+.il-screen-viewport.is-state-email-ready {
+  background:
+    radial-gradient(circle at 78% 14%, rgba(255, 255, 255, 0.44) 0%, transparent 55%),
+    linear-gradient(145deg, #74baff 0%, #3d8bff 48%, #1e62ea 100%);
+}
+
+.il-screen-viewport.is-state-password-focus {
+  background:
+    radial-gradient(circle at 50% 18%, rgba(96, 165, 250, 0.35) 0%, transparent 58%),
+    linear-gradient(155deg, #1b54c8 0%, #174baa 55%, #113885 100%);
+}
+
+.il-screen-viewport.is-state-password-visible {
+  background:
+    radial-gradient(circle at 65% 12%, rgba(186, 230, 253, 0.48) 0%, transparent 56%),
+    linear-gradient(150deg, #2772f5 0%, #1c57c9 54%, #15439e 100%);
+}
+
+.il-screen-viewport.is-state-success {
+  background:
+    radial-gradient(circle at 50% 24%, rgba(167, 243, 208, 0.45) 0%, transparent 58%),
+    linear-gradient(145deg, #2496ec 0%, #1877dc 54%, #0f9b8e 100%);
+}
+
+.il-screen-viewport.is-state-error {
+  background:
+    radial-gradient(circle at 50% 20%, rgba(254, 215, 170, 0.38) 0%, transparent 55%),
+    linear-gradient(148deg, #356ee0 0%, #2453b8 55%, #b45309 135%);
+}
+
+/* Screen Top OS Telemetry Bar */
+.il-screen-topbar {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.il-screen-os-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+}
+
+.il-os-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #bae6fd;
+}
+
+.il-os-dot.is-active {
+  background: #ffffff;
+  box-shadow: 0 0 6px #ffffff;
+}
+
+.il-os-dot.is-shield {
+  background: #93c5fd;
+  box-shadow: 0 0 6px #93c5fd;
+}
+
+.il-os-dot.is-peek {
+  background: #fde68a;
+  box-shadow: 0 0 6px #fde68a;
+}
+
+.il-os-dot.is-ok {
+  background: #6ee7b7;
+  box-shadow: 0 0 7px #6ee7b7;
+}
+
+.il-os-dot.is-alert {
+  background: #fcd34d;
+  box-shadow: 0 0 7px #fcd34d;
+}
+
+/* Privacy Curtain Overlay (Security & Peek Modes) */
+.il-privacy-curtain {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(
+    180deg,
+    rgba(16, 51, 124, 0.68) 0%,
+    rgba(23, 75, 170, 0.42) 100%
+  );
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+
+.il-privacy-curtain.is-peeking {
+  background: linear-gradient(
+    180deg,
+    rgba(20, 66, 156, 0.34) 0%,
+    rgba(33, 101, 237, 0.18) 100%
+  );
+}
+
+.il-privacy-grid-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.il-peek-light-cone {
+  position: absolute;
+  top: -20%;
+  left: 50%;
+  width: 120%;
+  height: 110%;
+  transform: translateX(-50%);
+  background: radial-gradient(
+    ellipse at 50% 10%,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(186, 230, 253, 0.12) 45%,
+    transparent 70%
+  );
+}
+
+/* Screen Dynamic Content Stage */
+.il-screen-stage {
+  position: relative;
+  z-index: 3;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 16px 12px;
+  text-align: center;
+}
+
+.il-screen-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+}
+
+/* State 1: Idle S Logo */
+.il-idle-logo-halo {
+  display: grid;
+  place-items: center;
+  width: 74px;
+  height: 74px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 10px 24px rgba(17, 62, 152, 0.22);
+  backdrop-filter: blur(6px);
+}
+
+.il-idle-logo-img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgba(15, 45, 110, 0.25));
+}
+
+.il-idle-kicker {
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+  color: #ffffff;
+}
+
+.il-idle-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(240, 248, 255, 0.9);
+}
+
+/* Screen Emblems & Titles */
+.il-emblem-circle {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.46);
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(14, 52, 132, 0.2);
+}
+
+.il-emblem-circle.is-shield {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(191, 219, 254, 0.6);
+  color: #eff6ff;
+}
+
+.il-emblem-circle.is-peek {
+  background: rgba(255, 255, 255, 0.26);
+  border-color: rgba(254, 243, 199, 0.72);
+  color: #ffffff;
+}
+
+.il-emblem-circle.is-ready,
+.il-emblem-circle.is-success {
+  background: rgba(255, 255, 255, 0.26);
+  border-color: rgba(167, 243, 208, 0.78);
+  color: #ffffff;
+}
+
+.il-emblem-circle.is-error {
+  background: rgba(254, 243, 199, 0.24);
+  border-color: rgba(253, 224, 71, 0.68);
+  color: #fef3c7;
+}
+
+.il-shield-vault-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.il-shield-orbit {
+  position: absolute;
+  inset: -6px;
+  border-radius: 19px;
+  border: 1.5px dashed rgba(191, 219, 254, 0.55);
+  animation: ilSpinSlow 11s linear infinite;
+}
+
+@keyframes ilSpinSlow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.il-screen-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  max-width: 260px;
+}
+
+.il-screen-desc {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.42;
+  color: rgba(235, 245, 255, 0.92);
+  max-width: 252px;
+}
+
+/* Mock Input / Typing / Masked Vault Indicators */
+.il-mock-input-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.il-blinking-caret {
+  display: inline-block;
+  width: 2px;
+  height: 12px;
+  border-radius: 1px;
+  background: #ffffff;
+  animation: ilCaretBlink 1s steps(2, start) infinite;
+}
+
+@keyframes ilCaretBlink {
+  to {
+    opacity: 0;
+  }
+}
+
+.il-typing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+}
+
+.il-typing-dot {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: #ffffff;
+  animation: ilTypingWave 1.05s ease-in-out infinite;
+}
+
+.il-typing-dot:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.il-typing-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes ilTypingWave {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+.il-masked-vault-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: rgba(11, 35, 89, 0.42);
+  border: 1px solid rgba(191, 219, 254, 0.34);
+}
+
+.il-masked-vault-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #bfdbfe;
+  box-shadow: 0 0 6px rgba(191, 219, 254, 0.7);
+}
+
+/* Submitting Orbital Spinner */
+.il-spinner-wrap {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+}
+
+.il-spinner-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.24);
+  border-top-color: #ffffff;
+  border-right-color: #bae6fd;
+  animation: ilSpinSlow 0.85s linear infinite;
+}
+
+.il-spinner-core {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.85);
+}
+
+/* Glossy Glass Diagonal Highlight */
+.il-screen-gloss {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(
+    118deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.06) 34%,
+    rgba(255, 255, 255, 0) 36%
+  );
+}
+
+/* 4. Hinge & 3D Glossy Silver-Ice Base Deck */
+.il-hinge {
+  width: 76%;
+  height: 6px;
+  margin: 0 auto;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(90deg, #1646a2 0%, #3a7ef2 50%, #1646a2 100%);
+}
+
+.il-base-wrap {
+  position: relative;
+  width: 112%;
+  margin-left: -6%;
+  margin-top: -1px;
+}
+
+.il-base-deck {
+  height: 44px;
+  padding: 5px 22px 4px;
+  border-radius: 8px 8px 14px 14px;
+  background: linear-gradient(180deg, #f8fbff 0%, #dfecfe 62%, #c4dafc 100%);
+  border: 1px solid #ffffff;
+  transform: perspective(440px) rotateX(56deg);
+  transform-origin: top center;
+  box-shadow: inset 0 1px 2px #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.il-keyboard-well {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(33, 101, 237, 0.12);
+}
+
+.il-key-row {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+}
+
+.il-key-row.is-space-row {
+  grid-template-columns: 1fr 3.4fr 1fr;
+}
+
+.il-key-row span {
+  height: 4px;
+  border-radius: 1.5px;
+  background: linear-gradient(180deg, #bfd8fc 0%, #8fb9f9 100%);
+}
+
+.il-trackpad {
+  width: 28%;
+  height: 7px;
+  margin: 1px auto 0;
+  border-radius: 3px;
+  background: rgba(180, 208, 250, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+}
+
+.il-base-front-lip {
+  position: relative;
+  height: 11px;
+  margin: -12px 2px 0;
+  border-radius: 3px 3px 13px 13px;
+  background: linear-gradient(90deg, #c2dafc 0%, #eef5ff 42%, #b5d1fa 84%, #8eb6f5 100%);
+  border-top: 1px solid #ffffff;
+  box-shadow: 0 6px 14px rgba(23, 75, 170, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.il-thumb-notch {
+  width: 44px;
+  height: 3.5px;
+  border-radius: 0 0 4px 4px;
+  background: #8ab4f4;
+}
+
+.il-side-ports {
+  position: absolute;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.il-side-ports i {
+  display: block;
+  width: 5px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: #2258c4;
+}
+
+.il-desk-shadow {
+  width: 98%;
+  height: 18px;
+  margin: 2px auto 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    rgba(23, 75, 170, 0.24) 0%,
+    rgba(33, 101, 237, 0.08) 55%,
+    rgba(255, 255, 255, 0) 78%
+  );
+}
+
+/* Tablet & Mobile Responsive Scaling */
+@media (max-width: 1024px) {
+  .il-stage-entry {
+    width: min(100%, 360px);
+    padding: 6px 16px 10px;
+  }
+
+  .il-screen-viewport {
+    height: 184px;
+  }
+
+  .il-prop-plant,
+  .il-prop-headphones {
+    width: 78px;
+  }
+}
+
+@media (max-width: 640px) {
+  .il-root {
+    min-height: 236px;
+  }
+
+  .il-stage-entry {
+    width: min(100%, 306px);
+    padding: 4px 10px 8px;
+  }
+
+  .il-lid-frame {
+    padding: 10px 9px 9px;
+    border-radius: 14px 14px 8px 8px;
+    box-shadow:
+      3px 4px 0 #144196,
+      0 14px 28px rgba(23, 75, 170, 0.2);
+  }
+
+  .il-screen-viewport {
+    height: 156px;
+  }
+
+  .il-idle-logo-halo {
+    width: 58px;
+    height: 58px;
+    border-radius: 16px;
+  }
+
+  .il-idle-logo-img {
+    width: 44px;
+    height: 44px;
+  }
+
+  .il-emblem-circle {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+  }
+
+  .il-screen-title {
+    font-size: 12.5px;
+  }
+
+  .il-screen-desc {
+    font-size: 10.5px;
+  }
+
+  .il-base-deck {
+    height: 34px;
+  }
+
+  .il-prop-plant,
+  .il-prop-headphones {
+    width: 64px;
+    bottom: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .il-float-carrier.is-floating,
+  .il-mote,
+  .il-floating-orb,
+  .il-prop-plant,
+  .il-prop-headphones,
+  .il-shield-orbit,
+  .il-blinking-caret,
+  .il-typing-dot,
+  .il-spinner-ring {
+    animation: none;
+  }
+}
