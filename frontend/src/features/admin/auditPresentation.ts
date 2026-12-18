@@ -1,4 +1,7 @@
+import { assetDeviceActionLabels, isAssetDeviceAction } from '../assets/assetDeviceActivity';
+
 const actions: Record<string, string> = {
+  ...assetDeviceActionLabels,
   USER_CREATED: 'Cấp tài khoản', USER_UPDATED: 'Cập nhật tài khoản',
   CATEGORY_CREATED: 'Tạo danh mục', CATEGORY_UPDATED: 'Cập nhật danh mục',
   SLA_POLICY_UPDATED: 'Điều chỉnh chính sách SLA', ADMIN_DEVICE_UPDATED: 'Cập nhật thiết bị',
@@ -11,6 +14,7 @@ const actions: Record<string, string> = {
 };
 
 const entities: Record<string, string> = {
+  ASSET_DEVICE_LINK: 'Liên kết thiết bị với tài sản',
   USER: 'Tài khoản', CATEGORY: 'Danh mục', SLA_POLICY: 'Chính sách SLA',
   USER_DEVICE: 'Thiết bị hỗ trợ', REMOTE_SUPPORT_SESSION: 'Phiên hỗ trợ từ xa', TICKET: 'Yêu cầu',
 };
@@ -25,6 +29,9 @@ const supported: Record<string, string[]> = {
   CATEGORY_UPDATED: categoryFields,
   SLA_POLICY_UPDATED: ['priority', 'responseMinutes', 'resolutionMinutes', 'revision'],
   ADMIN_DEVICE_UPDATED: ['label', 'active', 'verificationStatus', 'verificationMethod', 'observedInPerson', 'cancelledActiveSessions'],
+  ASSET_DEVICE_LINK_CONFIRMED: ['assetId', 'userDeviceId'],
+  ASSET_DEVICE_LINK_ENDED: ['assetId', 'userDeviceId', 'endedAt'],
+  ASSET_HARDWARE_SYNCED: ['revision', 'consentVersion'],
 };
 
 const labels: Record<string, string> = {
@@ -40,6 +47,40 @@ const enumLabels: Record<string, string> = {
   REQUESTER: 'Người yêu cầu', TECHNICIAN: 'Kỹ thuật viên', SUPERVISOR: 'Điều phối viên', ADMIN: 'Quản trị viên',
   PENDING: 'Chờ xác minh', VERIFIED: 'Đã xác minh', REVOKED: 'Đã thu hồi', IN_PERSON: 'Đối chiếu trực tiếp',
 };
+
+const deviceEventFields: Record<string, string> = {
+  assetId: 'Mã định danh tài sản',
+  userDeviceId: 'Mã định danh thiết bị',
+  endedAt: 'Thời điểm hủy liên kết',
+  revision: 'Bản đồng bộ',
+  consentVersion: 'Phiên bản đồng ý',
+};
+
+const endReasons: Record<string, string> = {
+  MANUAL: 'Hủy liên kết thủ công',
+  ASSET_RETURNED: 'Tài sản đã được thu hồi',
+  DEVICE_DISABLED: 'Thiết bị đã bị vô hiệu hóa',
+  VERIFICATION_LOST: 'Thiết bị không còn được xác minh',
+  DEVICE_ELIGIBILITY_CHANGED: 'Điều kiện liên kết của thiết bị đã thay đổi',
+};
+
+export function assetDeviceEndReason(reason: string | null) {
+  return reason && Object.hasOwn(endReasons, reason) ? endReasons[reason] : null;
+}
+
+export function isAssetAuditId(value: unknown): value is string {
+  return typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value);
+}
+
+function formatDeviceEventField(field: string, value: unknown): string | null {
+  if (field === 'assetId' || field === 'userDeviceId') return isAssetAuditId(value) ? value : null;
+  if (field === 'endedAt') {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toLocaleString('vi-VN');
+  }
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? String(value) : null;
+}
 
 export function auditActionLabel(action: string) { return Object.hasOwn(actions, action) ? actions[action] : action; }
 export function auditEntityLabel(entity: string) { return Object.hasOwn(entities, entity) ? entities[entity] : entity; }
@@ -73,6 +114,13 @@ export function describeAuditChanges(action: string, beforeJson: string | null, 
   const before = readRecord(beforeJson);
   const after = readRecord(afterJson);
   if (!before || !after) return [];
+
+  if (isAssetDeviceAction(action)) {
+    return supported[action].flatMap((field) => {
+      const value = formatDeviceEventField(field, after[field]);
+      return value === null ? [] : [{ label: deviceEventFields[field], before: null, after: value }];
+    });
+  }
 
   return supported[action].flatMap((field) => {
     const previous = format(field, before[field]);

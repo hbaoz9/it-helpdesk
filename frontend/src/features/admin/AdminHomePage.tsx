@@ -1409,7 +1409,7 @@ export default function AdminHomePage() {
                     <div className="adm-filters">
                       <Select<string>
                         value={auditEntityFilter}
-                        onChange={(val) => setAuditEntityFilter(val)}
+                        onChange={(val) => { setAuditLoading(true); setAuditEntityFilter(val); }}
                         style={{ width: 245 }}
                         options={[
                           { value: '', label: 'Tất cả đối tượng' },
@@ -1417,6 +1417,7 @@ export default function AdminHomePage() {
                           { value: 'CATEGORY', label: 'Danh mục (CATEGORY)' },
                           { value: 'SLA_POLICY', label: 'Chính sách SLA' },
                           { value: 'USER_DEVICE', label: 'Thiết bị hỗ trợ' },
+                          { value: 'ASSET_DEVICE_LINK', label: auditEntityLabel('ASSET_DEVICE_LINK') },
                           {
                             value: 'REMOTE_SUPPORT_SESSION',
                             label: 'Phiên hỗ trợ từ xa',
@@ -1427,14 +1428,14 @@ export default function AdminHomePage() {
                       <Input
                         allowClear
                         prefix={<SearchOutlined />}
-                        placeholder="Lọc mã hành động (VD: REMOTE_, DEVICE, TICKET)..."
+                        placeholder="Lọc mã hành động (VD: ASSET_, REMOTE_, DEVICE)..."
                         value={auditActionFilter}
-                        onChange={(e) => setAuditActionFilter(e.target.value)}
+                        onChange={(e) => { setAuditLoading(true); setAuditActionFilter(e.target.value); }}
                         className="adm-search-input"
                       />
                       <Select<number>
                         value={auditLimit}
-                        onChange={(val) => setAuditLimit(val)}
+                        onChange={(val) => { setAuditLoading(true); setAuditLimit(val); }}
                         style={{ width: 145 }}
                         options={[
                           { value: 50, label: '50 bản ghi' },
@@ -1457,6 +1458,7 @@ export default function AdminHomePage() {
                     size="small"
                     loading={auditLoading}
                     dataSource={auditLogs}
+                    locale={{ emptyText: sectionErrors.audit ? 'Không tải được bản ghi nhật ký' : 'Chưa có bản ghi nhật ký phù hợp' }}
                     pagination={{ pageSize: 10, showSizeChanger: false }}
                     columns={[
                       {
@@ -1483,7 +1485,9 @@ export default function AdminHomePage() {
                               </div>
                             </div>
                           ) : (
-                            <span className="iw-muted">Hệ thống</span>
+                            <span className="iw-muted">
+                              {rec.entityType === 'ASSET_DEVICE_LINK' ? 'Không xác định' : 'Hệ thống'}
+                            </span>
                           ),
                       },
                       {
