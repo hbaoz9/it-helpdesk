@@ -37,6 +37,9 @@ import {
 } from './supervisorSla';
 import { useSupervisorTicketPage } from './useSupervisorTicketPage';
 import '../../styles/InternalWorkspace.css';
+import './AssignmentManagementPage.css';
+
+const assignmentTableWidth = 1062;
 
 const AssignmentManagementPage = () => {
   const [unassignedPage, setUnassignedPage] = useState(1);
@@ -142,7 +145,8 @@ const AssignmentManagementPage = () => {
       title: 'Ưu tiên',
       dataIndex: 'priority',
       key: 'priority',
-      width: 105,
+      width: 132,
+      className: 'iw-assignment-tag-cell',
       render: (priority: TicketRecord['priority']) => (
         <TicketPriorityTag priority={priority} />
       ),
@@ -151,7 +155,8 @@ const AssignmentManagementPage = () => {
       title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
-      width: 123,
+      width: 128,
+      className: 'iw-assignment-tag-cell',
       render: (status: TicketRecord['status']) => (
         <TicketStatusTag status={status} />
       ),
@@ -159,13 +164,13 @@ const AssignmentManagementPage = () => {
     {
       title: 'Tình trạng SLA',
       key: 'sla',
-      width: 158,
+      width: 154,
       render: (_, record) => renderSupervisorSlaCell(record),
     },
     {
       title: 'Kỹ thuật viên hiện tại',
       key: 'assignee',
-      width: 130,
+      width: 146,
       render: (_, record) =>
         record.assignee ? (
           <strong>{record.assignee.fullName}</strong>
@@ -177,13 +182,13 @@ const AssignmentManagementPage = () => {
       title: 'Thời điểm tạo',
       dataIndex: 'createdAt',
       key: 'createdAt',
-      width: 128,
-      render: (val: string) => formatDateTimeVi(val),
+      width: 156,
+      render: (value: string) => <time className="iw-assignment-time" dateTime={value}>{formatDateTimeVi(value)}</time>,
     },
     {
       title: 'Thao tác',
       key: 'action',
-      width: 135,
+      width: 132,
       fixed: 'right',
       render: (_, record) => {
         const canReassign =
@@ -195,15 +200,16 @@ const AssignmentManagementPage = () => {
           <Button
             type={isAssignedTable ? 'default' : 'primary'}
             size="small"
+            title={record.status === 'NEW' ? 'Phải phân loại trước khi phân công (BR-01)' : undefined}
             onClick={() => setSelectedTicketId(record.id)}
           >
             {record.status === 'NEW'
-              ? 'Phân loại trước (BR-01)'
+              ? 'Phân loại trước'
               : isAssignedTable
                 ? canReassign
-                  ? 'Phân công lại (Reassign)'
+                  ? 'Phân công lại'
                   : 'Xem chi tiết'
-                : 'Phân công Technician'}
+                : 'Phân công'}
           </Button>
         );
       },
@@ -375,11 +381,12 @@ const AssignmentManagementPage = () => {
                 <Spin aria-label="Đang tải dữ liệu Ticket" />
               ) : (
                 <DataTable<TicketRecord>
+                  className="iw-assignment-table"
                   rowKey="id"
                   columns={buildColumns(false)}
                   dataSource={unassigned.rows}
                   pagination={{ current: unassignedPage, pageSize: 6, total: unassigned.total, onChange: setUnassignedPage, showSizeChanger: false }}
-                  scroll={{ x: 930 }}
+                  scroll={{ x: assignmentTableWidth }}
                   locale={{
                     emptyText: hasFilters ? (
                       <Empty description="Không có Ticket chưa phân công khớp bộ lọc">
@@ -418,11 +425,12 @@ const AssignmentManagementPage = () => {
                 <Spin aria-label="Đang tải dữ liệu Ticket" />
               ) : (
                 <DataTable<TicketRecord>
+                  className="iw-assignment-table"
                   rowKey="id"
                   columns={buildColumns(true)}
                   dataSource={assigned.rows}
                   pagination={{ current: assignedPage, pageSize: 8, total: assigned.total, onChange: setAssignedPage, showSizeChanger: false }}
-                  scroll={{ x: 930 }}
+                  scroll={{ x: assignmentTableWidth }}
                   locale={{
                     emptyText: hasFilters ? (
                       <Empty description="Không có Ticket đã phân công khớp bộ lọc">

@@ -302,7 +302,8 @@ export default function SupervisorWorkbenchDrawer({
           ? `Điều phối Ticket: ${ticket.code} (v${ticket.version})`
           : 'Chi tiết & Điều phối Ticket'
       }
-      width={740}
+      size="min(740px, 100vw)"
+      styles={{ title: { minWidth: 0, overflowWrap: 'anywhere' } }}
       open={Boolean(ticketId)}
       onClose={onClose}
     >

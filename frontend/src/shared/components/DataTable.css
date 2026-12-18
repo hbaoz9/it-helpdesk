@@ -5,7 +5,7 @@
   overflow-wrap: anywhere;
 }
 .sd-data-table .ant-table-row .ant-tag { max-width: 100%; margin-inline-end: 0; white-space: normal; }
-.sd-data-table :is(.iw-ticket-code, .requester-code, .requester-table-code) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sd-data-table :is(.iw-ticket-code, .requester-code, .requester-table-code) { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .sd-data-table .iw-ticket-title { overflow-wrap: anywhere; word-break: normal; }
 .sd-data-table .ant-space { max-width: 100%; flex-wrap: wrap; }
 .sd-data-table .ant-pagination { row-gap: 6px; }
@@ -13,39 +13,38 @@
 .sd-table-filters { min-width: 0; margin-bottom: 12px; }
 .sd-table-filters .ant-select, .sd-table-filters .ant-input-search { max-width: 100%; }
 
-@media (max-width: 767px) {
-  .sd-data-table--stacked .ant-table-content > table,
-  .sd-data-table--stacked .ant-table-tbody { display: block; width: 100%; }
-  .sd-data-table--stacked .ant-table-thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .sd-data-table--stacked .ant-table-row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 12px;
-    margin-bottom: 10px;
-    padding: 10px;
-    border: 1px solid var(--sd-border);
-    border-radius: var(--sd-surface-radius);
-  }
-  .sd-data-table--stacked .ant-table.ant-table-small .ant-table-tbody > .ant-table-row > .ant-table-cell {
-    display: block;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-  }
-  .sd-data-table--stacked .ant-table-row > :is(:first-child, :last-child, .sd-table-main-cell) { grid-column: 1 / -1; }
-  .sd-data-table--stacked .ant-table-row > [data-column-label]::before {
-    display: block;
-    content: attr(data-column-label);
-    color: var(--sd-secondary);
-    font-size: 11px;
-    font-weight: 600;
-  }
-  .sd-data-table--stacked .ant-table-row > :is(.sd-table-main-cell, :last-child)::before { content: none; }
-  .sd-data-table--stacked .ant-table-cell .ant-btn { min-height: 32px; }
+/* DataTable switches its columns and scroll together with this class. */
+.sd-data-table--stacked .ant-table-content > table,
+.sd-data-table--stacked .ant-table-tbody { display: block; width: 100%; }
+.sd-data-table--stacked .ant-table-thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
+.sd-data-table--stacked .ant-table-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin-bottom: 10px;
+  padding: 10px;
+  border: 1px solid var(--sd-border);
+  border-radius: var(--sd-surface-radius);
+}
+.sd-data-table--stacked .ant-table.ant-table-small .ant-table-tbody > .ant-table-row > .ant-table-cell {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.sd-data-table--stacked .ant-table-row > :is(:first-child, :last-child, .sd-table-main-cell) { grid-column: 1 / -1; }
+.sd-data-table--stacked .ant-table-row > [data-column-label]::before {
+  display: block;
+  content: attr(data-column-label);
+  color: var(--sd-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.sd-data-table--stacked .ant-table-row > :is(.sd-table-main-cell, :last-child)::before { content: none; }
+.sd-data-table--stacked .ant-table-cell .ant-btn { min-height: 32px; }

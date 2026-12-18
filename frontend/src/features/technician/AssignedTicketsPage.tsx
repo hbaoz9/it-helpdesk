@@ -91,11 +91,13 @@ export default function AssignedTicketsPage() {
   const [tickets, setTickets] = useState<TicketRecord[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [categoryRetry, setCategoryRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const requestId = useRef(0);
 
   const initialStatus = searchParams.get('status');
@@ -133,7 +135,7 @@ export default function AssignedTicketsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [categoryRetry]);
 
   useEffect(() => {
     let active = true;
@@ -173,7 +175,7 @@ export default function AssignedTicketsPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [status, priority, slaStatus, categoryId, search]);
+  }, [status, priority, slaStatus, categoryId, search, retry]);
 
   const categoryOptions = useMemo(
     () => [
@@ -242,9 +244,12 @@ export default function AssignedTicketsPage() {
         </div>
       </div>
 
-      {categoryError && <Alert type="warning" showIcon message="Không tải được danh mục" description={categoryError} />}
-      {error && <Alert type="error" showIcon message="Không tải được công việc" description={error} />}
-      {loading ? <div className="tech-card" style={{ padding: 32, textAlign: 'center' }}><Spin /></div> : (
+      {categoryError && <Alert type="warning" showIcon title="Không tải được danh mục" description={categoryError}
+        action={<Button size="small" onClick={() => { setCategoryError(null); setCategoryRetry((value) => value + 1); }}>Thử lại</Button>} />}
+      {error && <Alert type="error" showIcon title={tickets.length ? 'Không tải thêm được công việc' : 'Không tải được công việc'} description={error}
+        action={!tickets.length && <Button size="small" onClick={() => setRetry((value) => value + 1)}>Thử lại</Button>} />}
+      {loading && <div className="tech-card" style={{ padding: 32, textAlign: 'center' }}><Spin aria-label="Đang tải công việc" /></div>}
+      {!loading && (!error || tickets.length > 0) && (
         <section className="tech-card">
           <div className="tech-ticket-table-wrap">
             <table className="tech-ticket-table tech-ticket-table--assigned">
