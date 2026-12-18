@@ -2,24 +2,25 @@ import { describe, expect, it } from 'vitest';
 import type { TicketStatus } from '../../shared/api/types';
 import { getRemoteSessionTransitionBlockReason } from './remoteTicketStatus';
 
-const allowed: Record<TicketStatus, boolean> = {
-  NEW: false,
-  TRIAGED: false,
-  ASSIGNED: true,
-  IN_PROGRESS: true,
-  WAITING_REQUESTER: false,
-  RESOLVED: false,
-  CLOSED: false,
-  REJECTED: false,
+const blockLabels: Record<TicketStatus, string | null> = {
+  NEW: 'Mới tạo',
+  TRIAGED: 'Đã phân loại',
+  ASSIGNED: null,
+  IN_PROGRESS: null,
+  WAITING_REQUESTER: 'Chờ phản hồi',
+  RESOLVED: 'Đã giải quyết',
+  CLOSED: 'Đã đóng',
+  REJECTED: 'Từ chối',
 };
 
 describe('Remote session request and start ticket-status gate', () => {
-  it.each(Object.keys(allowed) as TicketStatus[])('%s', (status) => {
+  it.each(Object.keys(blockLabels) as TicketStatus[])('%s', (status) => {
     const reason = getRemoteSessionTransitionBlockReason(status);
-    if (allowed[status]) {
+    const expectedLabel = blockLabels[status];
+    if (expectedLabel === null) {
       expect(reason).toBeNull();
     } else {
-      expect(reason).toContain(status);
+      expect(reason).toContain(expectedLabel);
       expect(reason).toContain('đã phân công hoặc đang xử lý');
     }
   });

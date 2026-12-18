@@ -1,3 +1,10 @@
+import AuditChangeDetails from './AuditChangeDetails';
+import { auditActionLabel, auditEntityLabel } from './auditPresentation';
+import {
+  RoleBanner,
+  WorkspaceStat,
+} from '../../shared/components/RoleWorkspace';
+import DataTable from '../../shared/components/DataTable';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AppstoreOutlined,
@@ -30,15 +37,13 @@ import {
   Select,
   Space,
   Switch,
-  Table,
   Tabs,
   Tag,
   Tooltip,
-  Typography,
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import {
   createAdminCategory,
   createAdminUser,
@@ -74,21 +79,21 @@ const ROLE_OPTIONS: ReadonlyArray<{
   label: string;
   color: string;
 }> = [
-  { value: 'REQUESTER', label: 'Requester (Người yêu cầu)', color: 'blue' },
-  { value: 'TECHNICIAN', label: 'Technician (Kỹ thuật viên)', color: 'cyan' },
+  { value: 'REQUESTER', label: 'Người yêu cầu', color: 'blue' },
+  { value: 'TECHNICIAN', label: 'Kỹ thuật viên', color: 'cyan' },
   {
     value: 'SUPERVISOR',
-    label: 'Supervisor (Người điều phối)',
+    label: 'Người điều phối',
     color: 'purple',
   },
-  { value: 'ADMIN', label: 'Administrator (Quản trị viên)', color: 'gold' },
+  { value: 'ADMIN', label: 'Quản trị viên', color: 'gold' },
 ];
 
 const ROLE_TAG_META: Record<RoleCode, { label: string; color: string }> = {
-  REQUESTER: { label: 'Requester', color: 'blue' },
-  TECHNICIAN: { label: 'Technician', color: 'cyan' },
-  SUPERVISOR: { label: 'Supervisor', color: 'purple' },
-  ADMIN: { label: 'Administrator', color: 'gold' },
+  REQUESTER: { label: 'Người yêu cầu', color: 'blue' },
+  TECHNICIAN: { label: 'Kỹ thuật viên', color: 'cyan' },
+  SUPERVISOR: { label: 'Điều phối viên', color: 'purple' },
+  ADMIN: { label: 'Quản trị viên', color: 'gold' },
 };
 
 const SLA_PRIORITY_META: Record<
@@ -96,22 +101,22 @@ const SLA_PRIORITY_META: Record<
   { title: string; className: string; desc: string }
 > = {
   P1: {
-    title: 'P1 — Critical',
+    title: 'P1 · Khẩn cấp',
     className: 'adm-sla-badge adm-sla-p1',
     desc: 'Sự cố nghiêm trọng diện rộng (Impact High × Urgency High)',
   },
   P2: {
-    title: 'P2 — High',
+    title: 'P2 · Cao',
     className: 'adm-sla-badge adm-sla-p2',
     desc: 'Sự cố ưu tiên cao ảnh hưởng trực tiếp công việc',
   },
   P3: {
-    title: 'P3 — Medium',
+    title: 'P3 · Trung bình',
     className: 'adm-sla-badge adm-sla-p3',
     desc: 'Sự cố mức trung bình hoặc có phương án tạm thời',
   },
   P4: {
-    title: 'P4 — Low',
+    title: 'P4 · Thấp',
     className: 'adm-sla-badge adm-sla-p4',
     desc: 'Sự cố nhỏ hoặc yêu cầu hỗ trợ thông thường',
   },
@@ -125,6 +130,12 @@ function formatDurationMinutes(minutes: number): string {
   const rem = minutes % 60;
   return rem === 0 ? `${hours} giờ (${minutes}p)` : `${hours}h ${rem}p`;
 }
+
+const DEVICE_VERIFICATION_LABELS: Record<DeviceVerificationStatus, string> = {
+  PENDING: 'Chờ xác minh',
+  VERIFIED: 'Đã xác minh',
+  REVOKED: 'Đã thu hồi',
+};
 
 function formatDateTime(iso: string): string {
   try {
@@ -169,7 +180,6 @@ interface SlaFormValues {
 export default function AdminHomePage() {
   const { user: currentUser } = useAuth();
   const location = useLocation();
-  const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
 
   const activeSection: AdminSection = useMemo(() => {
@@ -449,7 +459,7 @@ export default function AdminHomePage() {
         'audit',
         cause instanceof ApiError
           ? cause.message
-          : 'Không thể tải Nhật ký Audit Logs.',
+          : 'Không thể tải Nhật ký quản trị.',
       );
     } finally {
       setAuditLoading(false);
@@ -513,20 +523,6 @@ export default function AdminHomePage() {
       active = false;
     };
   }, [auditEntityFilter, auditActionFilter, auditLimit, setTabError]);
-
-  const handleTabChange = (key: string) => {
-    if (key === 'categories') {
-      navigate('/admin/categories');
-    } else if (key === 'sla') {
-      navigate('/admin/sla');
-    } else if (key === 'devices') {
-      navigate('/admin/devices');
-    } else if (key === 'audit') {
-      navigate('/admin/audit');
-    } else {
-      navigate('/admin/users');
-    }
-  };
 
   // User handlers
   const openCreateUserModal = () => {
@@ -966,38 +962,10 @@ export default function AdminHomePage() {
     <div className="iw-stack">
       {contextHolder}
 
-      <div className="adm-header-banner">
-        <div>
-          <span className="adm-banner-eyebrow">
-            QUẢN TRỊ HỆ THỐNG · IDENTITY &amp; MASTER DATA
-          </span>
-          <Typography.Title level={2} className="adm-banner-title">
-            Bảng điều khiển Administrator
-          </Typography.Title>
-          <p className="adm-banner-desc">
-            Cấp phát tài khoản nội bộ, phân quyền RBAC, quản lý danh mục sự cố
-            và cấu hình chính sách cam kết SLA 24/7. Theo quy tắc BR-11,
-            Administrator không mặc nhiên can thiệp nội dung Ticket.
-          </p>
-        </div>
-        <div className="adm-banner-actions">
-          <Button
-            type="primary"
-            size="large"
-            icon={<UserAddOutlined />}
-            onClick={openCreateUserModal}
-          >
-            Cấp tài khoản nội bộ
-          </Button>
-          <Button
-            size="large"
-            icon={<PlusOutlined />}
-            onClick={openCreateCategoryModal}
-          >
-            Thêm danh mục sự cố
-          </Button>
-        </div>
-      </div>
+      <RoleBanner
+        title="Quản trị hệ thống"
+        description="Quản lý tài khoản, phân quyền và cấu hình hệ thống."
+      />
 
       {sectionErrors[activeSection] && (
         <Alert
@@ -1022,45 +990,46 @@ export default function AdminHomePage() {
         />
       )}
 
-      <Row gutter={[16, 16]}>
-        <Col xs={24} sm={12} lg={6}>
-          <div className="iw-card iw-stat">
-            <div className="iw-stat-label">Tổng tài khoản nội bộ</div>
-            <div className="iw-stat-value is-cyan">
-              {users.length} Tài khoản
-            </div>
-          </div>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <div className="iw-card iw-stat">
-            <div className="iw-stat-label">Tài khoản đang hoạt động</div>
-            <div className="iw-stat-value is-green">
-              {activeUsersCount} Hoạt động
-            </div>
-          </div>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <div className="iw-card iw-stat">
-            <div className="iw-stat-label">Danh mục sự cố đang bật</div>
-            <div className="iw-stat-value">
-              {activeCategoriesCount} / {categories.length} Danh mục
-            </div>
-          </div>
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <div className="iw-card iw-stat">
-            <div className="iw-stat-label">Chính sách SLA 24/7</div>
-            <div className="iw-stat-value is-amber">
-              {slaPolicies.length} Mức ưu tiên
-            </div>
-          </div>
-        </Col>
-      </Row>
+      <div className="role-stats" aria-label="Thống kê quản trị">
+        <WorkspaceStat
+          label="Tài khoản nội bộ"
+          value={usersLoading || sectionErrors.users ? '—' : users.length}
+        />
+        <WorkspaceStat
+          label="Đang hoạt động"
+          value={usersLoading || sectionErrors.users ? '—' : activeUsersCount}
+        />
+        <WorkspaceStat
+          label="Danh mục đang bật"
+          value={
+            categoriesLoading || sectionErrors.categories
+              ? '—'
+              : activeCategoriesCount
+          }
+          detail={`${categories.length} danh mục`}
+        />
+        <WorkspaceStat
+          label="Chính sách SLA 24/7"
+          value={slaLoading || sectionErrors.sla ? '—' : slaPolicies.length}
+        />
+      </div>
 
       <div className="iw-card">
         <Tabs
           activeKey={activeSection}
-          onChange={handleTabChange}
+          renderTabBar={() => (
+            <h2 className="iw-card-title adm-section-title">
+              {
+                {
+                  users: 'Tài khoản và phân quyền',
+                  categories: 'Danh mục sự cố',
+                  sla: 'Chính sách SLA',
+                  devices: 'Thiết bị hỗ trợ',
+                  audit: 'Nhật ký quản trị',
+                }[activeSection]
+              }
+            </h2>
+          )}
           items={[
             {
               key: 'users',
@@ -1076,12 +1045,8 @@ export default function AdminHomePage() {
                       style={{ color: '#2563eb', fontSize: 18, marginTop: 2 }}
                     />
                     <div>
-                      <strong>Chính sách Định danh SmartDesk:</strong> Hệ thống
-                      không mở đăng ký công khai. Mọi tài khoản nhân viên
-                      (Requester), kỹ thuật viên (Technician), điều phối viên
-                      (Supervisor) và quản trị viên (Administrator) đều do
-                      Administrator cấp phát. Khi vô hiệu hóa tài khoản, toàn bộ
-                      phiên đăng nhập đang mở sẽ bị thu hồi ngay lập tức.
+                      Chỉ quản trị viên cấp tài khoản. Khóa tài khoản sẽ thu hồi
+                      các phiên đăng nhập đang mở.
                     </div>
                   </div>
 
@@ -1135,7 +1100,8 @@ export default function AdminHomePage() {
                     </Space>
                   </div>
 
-                  <Table<AdminUserRecord>
+                  <DataTable<AdminUserRecord>
+                    scroll={{ x: 700 }}
                     rowKey="id"
                     loading={usersLoading}
                     columns={userColumns}
@@ -1206,7 +1172,8 @@ export default function AdminHomePage() {
                     </Space>
                   </div>
 
-                  <Table<AdminCategoryRecord>
+                  <DataTable<AdminCategoryRecord>
+                    scroll={{ x: 570 }}
                     rowKey="id"
                     loading={categoriesLoading}
                     columns={categoryColumns}
@@ -1231,18 +1198,14 @@ export default function AdminHomePage() {
                       style={{ color: '#2563eb', fontSize: 18, marginTop: 2 }}
                     />
                     <div>
-                      <strong>
-                        Cấu hình SLA V1 (Chuẩn bị cho SLA Engine):
-                      </strong>{' '}
-                      Thời gian SLA được tính liên tục 24/7 từ thời điểm tạo
-                      Ticket dựa trên mức Priority (tính từ ma trận Impact ×
-                      Urgency 3×3). Mỗi lần điều chỉnh thời hạn sẽ tăng số{' '}
-                      <strong>Revision</strong> và tự động ghi nhận vào bảng{' '}
-                      <code>audit_logs</code>.
+                      Thời hạn chạy liên tục 24/7. Chính sách mới chỉ áp dụng
+                      cho yêu cầu tạo sau khi thay đổi; hệ thống ghi lại mọi lần
+                      điều chỉnh.
                     </div>
                   </div>
 
-                  <Table<AdminSlaPolicyRecord>
+                  <DataTable<AdminSlaPolicyRecord>
+                    scroll={{ x: 650 }}
                     rowKey="id"
                     loading={slaLoading}
                     columns={slaColumns}
@@ -1283,9 +1246,18 @@ export default function AdminHomePage() {
                         style={{ width: 195 }}
                         options={[
                           { value: '', label: 'Tất cả xác minh' },
-                          { value: 'PENDING', label: 'PENDING (Chờ xác minh)' },
-                          { value: 'VERIFIED', label: 'VERIFIED (Đã xác minh)' },
-                          { value: 'REVOKED', label: 'REVOKED (Đã thu hồi)' },
+                          {
+                            value: 'PENDING',
+                            label: DEVICE_VERIFICATION_LABELS.PENDING,
+                          },
+                          {
+                            value: 'VERIFIED',
+                            label: DEVICE_VERIFICATION_LABELS.VERIFIED,
+                          },
+                          {
+                            value: 'REVOKED',
+                            label: DEVICE_VERIFICATION_LABELS.REVOKED,
+                          },
                         ]}
                       />
                       <Select<'true' | 'false' | ''>
@@ -1306,7 +1278,8 @@ export default function AdminHomePage() {
                       Làm mới
                     </Button>
                   </div>
-                  <Table<AdminDeviceRecord>
+                  <DataTable<AdminDeviceRecord>
+                    scroll={{ x: 720 }}
                     rowKey="id"
                     loading={devicesLoading}
                     dataSource={devices}
@@ -1478,7 +1451,8 @@ export default function AdminHomePage() {
                       Làm mới Audit Logs
                     </Button>
                   </div>
-                  <Table<AdminAuditLogRecord>
+                  <DataTable<AdminAuditLogRecord>
+                    scroll={{ x: 760 }}
                     rowKey="id"
                     size="small"
                     loading={auditLoading}
@@ -1497,7 +1471,7 @@ export default function AdminHomePage() {
                         ),
                       },
                       {
-                        title: 'Người thực hiện (Actor)',
+                        title: 'Người thực hiện',
                         key: 'actor',
                         width: 210,
                         render: (_, rec) =>
@@ -1513,12 +1487,13 @@ export default function AdminHomePage() {
                           ),
                       },
                       {
-                        title: 'Hành động (Action)',
+                        title: 'Hành động',
                         dataIndex: 'action',
                         key: 'action',
                         width: 220,
                         render: (act: string) => (
                           <Tag
+                            title={act}
                             color={
                               act.startsWith('REMOTE_')
                                 ? 'cyan'
@@ -1527,7 +1502,7 @@ export default function AdminHomePage() {
                                   : 'geekblue'
                             }
                           >
-                            {act}
+                            {auditActionLabel(act)}
                           </Tag>
                         ),
                       },
@@ -1537,7 +1512,9 @@ export default function AdminHomePage() {
                         width: 190,
                         render: (_, rec) => (
                           <div>
-                            <Tag>{rec.entityType}</Tag>
+                            <Tag title={rec.entityType}>
+                              {auditEntityLabel(rec.entityType)}
+                            </Tag>
                             {rec.ticket && (
                               <div>
                                 <small>Ticket: {rec.ticket.code}</small>
@@ -1547,41 +1524,10 @@ export default function AdminHomePage() {
                         ),
                       },
                       {
-                        title: 'Chi tiết / Lý do',
+                        title: 'Thay đổi / Lý do',
                         key: 'details',
-                        render: (_, rec) => (
-                          <div style={{ fontSize: 12 }}>
-                            {rec.reason && (
-                              <div>
-                                <strong>Lý do / Kết quả:</strong> {rec.reason}
-                              </div>
-                            )}
-                            {rec.beforeJson && (
-                              <code
-                                style={{
-                                  display: 'block',
-                                  whiteSpace: 'pre-wrap',
-                                  wordBreak: 'break-all',
-                                  color: '#64748b',
-                                }}
-                              >
-                                Trước: {rec.beforeJson}
-                              </code>
-                            )}
-                            {rec.afterJson && (
-                              <code
-                                style={{
-                                  display: 'block',
-                                  whiteSpace: 'pre-wrap',
-                                  wordBreak: 'break-all',
-                                  color: '#334155',
-                                }}
-                              >
-                                Sau: {rec.afterJson}
-                              </code>
-                            )}
-                          </div>
-                        ),
+                        className: 'sd-table-main-cell',
+                        render: (_, rec) => <AuditChangeDetails record={rec} />,
                       },
                     ]}
                   />
@@ -1606,6 +1552,7 @@ export default function AdminHomePage() {
           onFinish={(values) => void handleCreateUser(values)}
           initialValues={{ roles: ['REQUESTER'], active: true }}
         >
+          <h3 className="workspace-form-heading">Thông tin đăng nhập</h3>
           <Form.Item
             label="Họ và tên nhân sự"
             name="fullName"
@@ -1632,7 +1579,7 @@ export default function AdminHomePage() {
           </Form.Item>
 
           <Form.Item
-            label="Mật khẩu khởi tạo (Băm Argon2id)"
+            label="Mật khẩu khởi tạo"
             name="password"
             rules={[
               { required: true, message: 'Vui lòng nhập mật khẩu khởi tạo.' },
@@ -1648,8 +1595,9 @@ export default function AdminHomePage() {
             />
           </Form.Item>
 
+          <h3 className="workspace-form-heading">Quyền và trạng thái</h3>
           <Form.Item
-            label="Cấp vai trò (Có thể chọn nhiều vai trò)"
+            label="Vai trò được cấp"
             name="roles"
             rules={[
               {
@@ -1661,7 +1609,7 @@ export default function AdminHomePage() {
             <Checkbox.Group style={{ width: '100%' }}>
               <Row gutter={[8, 8]}>
                 {ROLE_OPTIONS.map((role) => (
-                  <Col span={24} key={role.value}>
+                  <Col xs={24} sm={12} key={role.value}>
                     <Checkbox value={role.value}>{role.label}</Checkbox>
                   </Col>
                 ))}

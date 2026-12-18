@@ -440,6 +440,11 @@
   padding: 4px 12px 0;
 }
 
+.requester-home-ticket-table .requester-home-ticket-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .requester-home-ticket-table .ant-table {
   background: transparent;
 }
@@ -809,3 +814,10 @@
     transition: none;
   }
 }
+.requester-ticket-form .ant-form-item { margin-bottom: 14px; }
+.requester-form-ai { margin-top: 12px; }
+.requester-ticket-detail .requester-heading h2 { overflow-wrap: anywhere; }
+.requester-ticket-detail .requester-description { margin-bottom: 12px; }
+.requester-dashboard .requester-quick-action { min-height: 56px; padding-block: 8px; }
+.requester-dashboard .requester-quick-action-icon { width: 34px; height: 34px; }
+.requester-dashboard .requester-panel-footer { justify-content: flex-end; }

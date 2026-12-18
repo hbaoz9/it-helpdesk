@@ -20,10 +20,10 @@ const statuses: { value: 'ALL' | TicketStatus; label: string }[] = [
 
 const priorities: { value: 'ALL' | TicketPriority; label: string }[] = [
   { value: 'ALL', label: 'Tất cả mức ưu tiên' },
-  { value: 'P1', label: 'P1 – Critical' },
-  { value: 'P2', label: 'P2 – High' },
-  { value: 'P3', label: 'P3 – Medium' },
-  { value: 'P4', label: 'P4 – Low' },
+  { value: 'P1', label: 'P1 · Khẩn cấp' },
+  { value: 'P2', label: 'P2 · Cao' },
+  { value: 'P3', label: 'P3 · Trung bình' },
+  { value: 'P4', label: 'P4 · Thấp' },
 ];
 
 type SlaFilterValue = 'ALL' | 'ATTENTION' | SlaHealthStatus | 'UNKNOWN';
@@ -247,16 +247,16 @@ export default function AssignedTicketsPage() {
       {loading ? <div className="tech-card" style={{ padding: 32, textAlign: 'center' }}><Spin /></div> : (
         <section className="tech-card">
           <div className="tech-ticket-table-wrap">
-            <table className="tech-ticket-table">
+            <table className="tech-ticket-table tech-ticket-table--assigned">
               <thead>
                 <tr>
-                  <th style={{ width: '12%' }}>Mã yêu cầu</th>
-                  <th style={{ width: '24%' }}>Nội dung</th>
-                  <th style={{ width: '8%' }}>Ưu tiên</th>
-                  <th style={{ width: '12%' }}>Trạng thái</th>
-                  <th style={{ width: '13%' }}>Người gửi</th>
-                  <th style={{ width: '23%' }}>SLA</th>
-                  <th style={{ width: '8%' }}>Thao tác</th>
+                  <th style={{ width: 135 }}>Mã yêu cầu</th>
+                  <th>Nội dung</th>
+                  <th style={{ width: 68 }}>Ưu tiên</th>
+                  <th style={{ width: 112 }}>Trạng thái</th>
+                  <th style={{ width: 112 }}>Người gửi</th>
+                  <th style={{ width: 155 }}>SLA</th>
+                  <th style={{ width: 86 }}>Thao tác</th>
                 </tr>
               </thead>
               <tbody>

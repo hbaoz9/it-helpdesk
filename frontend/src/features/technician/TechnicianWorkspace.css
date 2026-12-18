@@ -758,3 +758,27 @@
     text-align: center;
   }
 }
+
+/* Keep identification and actions readable at desktop and tablet widths. */
+.tech-ticket-table-wrap { max-width: 100%; }
+.tech-ticket-table th { white-space: normal; }
+.tech-ticket-table td { height: 58px; padding: 8px 10px; overflow-wrap: anywhere; }
+.tech-ticket-code { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tech-ticket-table .tech-ticket-title { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.tech-ticket-table td:last-child { white-space: normal; }
+.tech-filter-row > * { min-width: 0; }
+@media (min-width: 701px) {
+  .tech-ticket-table { min-width: 670px; }
+  .tech-ticket-table--assigned { min-width: 850px; }
+}
+.tech-detail-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.tech-detail-heading > div:first-child { min-width: 0; }
+.tech-detail-heading h1 { overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .tech-detail-heading { align-items: flex-start; flex-direction: column; }
+}
+@media (max-width: 1100px) {
+  .tech-ticket-detail .tech-detail-grid > div,
+  .tech-ticket-detail .tech-detail-grid > aside { display: contents; }
+  .tech-ticket-detail .tech-action-card { grid-row: 3; }
+}

@@ -31,3 +31,7 @@
 .asset-detail .ant-descriptions-item-content {
   overflow-wrap: anywhere;
 }
+
+.asset-filters > .ant-input-search { flex: 1 1 220px; max-width: 360px; }
+.asset-table-card .sd-data-table--stacked .ant-table-cell { white-space: normal; }
+.asset-table-card .sd-data-table--stacked .asset-identity { width: auto; }

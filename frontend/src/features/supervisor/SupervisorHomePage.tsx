@@ -1,13 +1,12 @@
+import { RoleBanner, WorkspaceStat } from '../../shared/components/RoleWorkspace';
+import DataTable from '../../shared/components/DataTable';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Button,
-  Col,
   Empty,
-  Row,
   Space,
   Spin,
-  Table,
   Tag,
   Typography,
 } from 'antd';
@@ -98,21 +97,21 @@ const SupervisorHomePage = () => {
     {
       label: 'Tổng số Ticket',
       value: dashboard?.totalTickets ?? 0,
-      meta: `Chờ Triage: ${dashboard?.byStatus.NEW ?? 0} · Chờ Assign: ${dashboard?.byStatus.TRIAGED ?? 0}`,
+      meta: `Chờ phân loại: ${dashboard?.byStatus.NEW ?? 0} · Chờ phân công: ${dashboard?.byStatus.TRIAGED ?? 0}`,
       tone: '',
       to: '/supervisor/dashboard',
     },
     {
       label: 'Đang xử lý',
       value: dashboard?.inProgressCount ?? 0,
-      meta: `Đã giao: ${dashboard?.byStatus.ASSIGNED ?? 0} · Xử lý: ${dashboard?.byStatus.IN_PROGRESS ?? 0} · Chờ KH: ${dashboard?.byStatus.WAITING_REQUESTER ?? 0}`,
+      meta: `Đã giao: ${dashboard?.byStatus.ASSIGNED ?? 0} · Xử lý: ${dashboard?.byStatus.IN_PROGRESS ?? 0} · Chờ người gửi: ${dashboard?.byStatus.WAITING_REQUESTER ?? 0}`,
       tone: 'is-cyan',
       to: '/supervisor/dashboard?statusGroup=IN_PROGRESS',
     },
     {
       label: 'Đã giải quyết',
       value: dashboard?.resolvedCount ?? 0,
-      meta: `RESOLVED: ${dashboard?.byStatus.RESOLVED ?? 0} · CLOSED: ${dashboard?.byStatus.CLOSED ?? 0}`,
+      meta: `Đã giải quyết: ${dashboard?.byStatus.RESOLVED ?? 0} · Đã đóng: ${dashboard?.byStatus.CLOSED ?? 0}`,
       tone: 'is-green',
       to: '/supervisor/dashboard?statusGroup=RESOLVED',
     },
@@ -137,18 +136,13 @@ const SupervisorHomePage = () => {
 
   const queueColumns: ColumnsType<TicketRecord> = [
     {
-      title: 'Mã Ticket',
-      dataIndex: 'code',
-      key: 'code',
-      width: 150,
-      render: (code: string) => <span className="iw-ticket-code">{code}</span>,
-    },
-    {
       title: 'Tiêu đề sự cố',
       dataIndex: 'title',
       key: 'title',
+      className: 'sd-table-main-cell',
       render: (title: string, record) => (
         <div>
+          <span className="iw-ticket-code sd-table-id">{record.code}</span>
           <div className="iw-ticket-title">{title}</div>
           <span className="iw-muted" style={{ fontSize: 12 }}>
             {record.category.name} · Người gửi: {record.requester.fullName}
@@ -160,7 +154,7 @@ const SupervisorHomePage = () => {
       title: 'Ưu tiên',
       dataIndex: 'priority',
       key: 'priority',
-      width: 135,
+      width: 105,
       render: (priority: TicketRecord['priority']) => (
         <TicketPriorityTag priority={priority} />
       ),
@@ -169,7 +163,7 @@ const SupervisorHomePage = () => {
       title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
-      width: 210,
+      width: 123,
       render: (status: TicketRecord['status']) => (
         <TicketStatusTag status={status} />
       ),
@@ -177,13 +171,14 @@ const SupervisorHomePage = () => {
     {
       title: 'Tình trạng SLA',
       key: 'sla',
-      width: 220,
+      width: 158,
       render: (_, record) => renderSupervisorSlaCell(record),
     },
     {
       title: 'Thao tác điều phối',
       key: 'action',
-      width: 185,
+      width: 135,
+      fixed: 'right',
       render: (_, record) => (
         <Button
           type="primary"
@@ -191,7 +186,7 @@ const SupervisorHomePage = () => {
           onClick={() => setSelectedTicketId(record.id)}
         >
           {record.status === 'NEW'
-            ? 'Phân loại (Triage)'
+            ? 'Phân loại'
             : 'Phân công Technician'}
         </Button>
       ),
@@ -200,18 +195,13 @@ const SupervisorHomePage = () => {
 
   const attentionColumns: ColumnsType<TicketRecord> = [
     {
-      title: 'Mã Ticket',
-      dataIndex: 'code',
-      key: 'code',
-      width: 150,
-      render: (code: string) => <span className="iw-ticket-code">{code}</span>,
-    },
-    {
       title: 'Tiêu đề sự cố',
       dataIndex: 'title',
       key: 'title',
+      className: 'sd-table-main-cell',
       render: (title: string, record) => (
         <div>
+          <span className="iw-ticket-code sd-table-id">{record.code}</span>
           <div className="iw-ticket-title">{title}</div>
           <span className="iw-muted" style={{ fontSize: 12 }}>
             {record.category.name} · Phụ trách:{' '}
@@ -224,7 +214,7 @@ const SupervisorHomePage = () => {
       title: 'Ưu tiên',
       dataIndex: 'priority',
       key: 'priority',
-      width: 135,
+      width: 105,
       render: (priority: TicketRecord['priority']) => (
         <TicketPriorityTag priority={priority} />
       ),
@@ -233,7 +223,7 @@ const SupervisorHomePage = () => {
       title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
-      width: 210,
+      width: 123,
       render: (status: TicketRecord['status']) => (
         <TicketStatusTag status={status} />
       ),
@@ -241,13 +231,14 @@ const SupervisorHomePage = () => {
     {
       title: 'Tình trạng SLA',
       key: 'sla',
-      width: 225,
+      width: 158,
       render: (_, record) => renderSupervisorSlaCell(record),
     },
     {
       title: 'Thao tác',
       key: 'action',
-      width: 145,
+      width: 135,
+      fixed: 'right',
       render: (_, record) => (
         <Button
           size="small"
@@ -284,12 +275,12 @@ const SupervisorHomePage = () => {
       ),
     },
     {
-      title: 'Đã giao (ASSIGNED)',
+      title: 'Đã giao',
       dataIndex: 'assignedCount',
       key: 'assignedCount',
     },
     {
-      title: 'Đang xử lý (IN_PROGRESS)',
+      title: 'Đang xử lý',
       dataIndex: 'inProgressCount',
       key: 'inProgressCount',
     },
@@ -307,6 +298,7 @@ const SupervisorHomePage = () => {
 
   return (
     <div className="iw-stack">
+      <RoleBanner title="Tổng quan điều phối" description="Phân công công việc và giám sát tiến độ hỗ trợ IT." />
       {error && (
         <Alert
           type="error"
@@ -327,27 +319,81 @@ const SupervisorHomePage = () => {
         </div>
       ) : !error && dashboard ? (
         <>
-          <Row gutter={[16, 16]}>
+          <div className="role-stats" aria-label="Thống kê điều phối">
             {overviewItems.map((item) => (
-              <Col key={item.label} xs={24} sm={12} xl={item.label === 'Tổng số Ticket' ? 4 : 5}>
-                <div
-                  className="iw-card iw-stat iw-stat-clickable"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => navigate(item.to)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') navigate(item.to);
-                  }}
-                >
-                  <div className="iw-stat-label">{item.label}</div>
-                  <div className={`iw-stat-value ${item.tone}`}>
-                    {item.value}
-                  </div>
-                  <div className="iw-stat-meta">{item.meta}</div>
-                </div>
-              </Col>
+              <WorkspaceStat key={item.label} label={item.label} value={item.value} detail={item.meta}
+                tone={item.tone === 'is-red' ? 'overdue' : item.tone === 'is-amber' ? 'attention' : undefined}
+                onClick={() => navigate(item.to)} />
             ))}
-          </Row>
+          </div>
+
+          {/* Hàng đợi cần điều phối ngay */}
+          <div className="iw-card">
+            <div className="iw-card-header">
+              <div>
+                <h2 className="iw-card-title">
+                  Hàng đợi cần điều phối ({dashboard.triageQueueCount} Ticket)
+                </h2>
+                <p className="iw-card-subtitle">
+                  Phân loại yêu cầu mới và giao việc cho kỹ thuật viên.
+                </p>
+              </div>
+              <Button onClick={() => navigate('/supervisor/queue')}>
+                Mở toàn bộ Hàng đợi
+              </Button>
+            </div>
+
+            <DataTable<TicketRecord>
+              rowKey="id"
+              columns={queueColumns}
+              dataSource={queueTickets}
+              pagination={{ pageSize: 5, showSizeChanger: false }}
+              scroll={{ x: 720 }}
+              locale={{
+                emptyText: (
+                  <Empty description="Không có Ticket nào đang chờ phân loại hoặc phân công" />
+                ),
+              }}
+            />
+          </div>
+
+          {/* Khối lượng công việc theo Technician */}
+          {/* Danh sách Ticket cần chú ý SLA */}
+          <div className="iw-card">
+            <div className="iw-card-header">
+              <div>
+                <h2 className="iw-card-title">
+                  Cảnh báo SLA cần xử lý ({dashboard.sla.breached + dashboard.sla.atRisk} Ticket)
+                </h2>
+                <p className="iw-card-subtitle">
+                  Ưu tiên hiển thị các Ticket đang mở đã quá hạn lâu nhất hoặc sắp chạm ngưỡng hạn
+                </p>
+              </div>
+              <Space wrap>
+                <Button
+                  onClick={() =>
+                    navigate('/supervisor/dashboard?slaStatus=ATTENTION')
+                  }
+                >
+                  Xem toàn bộ cảnh báo SLA
+                </Button>
+                <Button onClick={loadData}>Làm mới</Button>
+              </Space>
+            </div>
+
+            <DataTable<TicketRecord>
+              rowKey="id"
+              columns={attentionColumns}
+              dataSource={attentionTickets}
+              pagination={false}
+              scroll={{ x: 720 }}
+              locale={{
+                emptyText: (
+                  <Empty description="Không có Ticket đang mở nào bị quá hạn hoặc sắp quá hạn SLA" />
+                ),
+              }}
+            />
+          </div>
 
           {/* Giám sát SLA toàn hệ thống */}
           <div className="iw-card">
@@ -361,7 +407,7 @@ const SupervisorHomePage = () => {
               </div>
               <Space wrap>
                 <Button onClick={() => navigate('/supervisor/queue')}>
-                  Mở Hàng đợi Triage
+                  Mở hàng đợi
                 </Button>
                 <Button onClick={() => navigate('/supervisor/assignments')}>
                   Quản lý Phân công
@@ -370,7 +416,7 @@ const SupervisorHomePage = () => {
                   type="primary"
                   onClick={() => navigate('/supervisor/dashboard')}
                 >
-                  Xem Dashboard chi tiết
+                  Xem tất cả yêu cầu
                 </Button>
               </Space>
             </div>
@@ -384,24 +430,6 @@ const SupervisorHomePage = () => {
                 }
               >
                 Đúng hạn SLA: <strong>{dashboard.sla.onTrack}</strong>
-              </Tag>
-              <Tag
-                color="warning"
-                style={{ fontSize: 13, padding: '6px 12px', cursor: 'pointer' }}
-                onClick={() =>
-                  navigate('/supervisor/dashboard?slaStatus=AT_RISK')
-                }
-              >
-                Sắp quá hạn (≥80%): <strong>{dashboard.sla.atRisk}</strong>
-              </Tag>
-              <Tag
-                color="error"
-                style={{ fontSize: 13, padding: '6px 12px', cursor: 'pointer' }}
-                onClick={() =>
-                  navigate('/supervisor/dashboard?slaStatus=BREACHED')
-                }
-              >
-                Vi phạm SLA (Đang mở): <strong>{dashboard.sla.breached}</strong>
               </Tag>
               <Tag
                 color="success"
@@ -451,81 +479,12 @@ const SupervisorHomePage = () => {
               <div style={{ marginTop: 12 }}>
                 <Typography.Text type="warning" style={{ fontSize: 13 }}>
                   Lưu ý: Có {dashboard.sla.activeUnknown} Ticket đang mở chưa có
-                  SLA snapshot hợp lệ.
+                  bản ghi SLA hợp lệ.
                 </Typography.Text>
               </div>
             )}
           </div>
 
-          {/* Danh sách Ticket cần chú ý SLA */}
-          <div className="iw-card">
-            <div className="iw-card-header">
-              <div>
-                <h2 className="iw-card-title">
-                  Cảnh báo SLA cần xử lý ({dashboard.sla.breached + dashboard.sla.atRisk} Ticket)
-                </h2>
-                <p className="iw-card-subtitle">
-                  Ưu tiên hiển thị các Ticket đang mở đã quá hạn lâu nhất hoặc sắp chạm ngưỡng hạn
-                </p>
-              </div>
-              <Space wrap>
-                <Button
-                  onClick={() =>
-                    navigate('/supervisor/dashboard?slaStatus=ATTENTION')
-                  }
-                >
-                  Xem toàn bộ cảnh báo SLA
-                </Button>
-                <Button onClick={loadData}>Làm mới</Button>
-              </Space>
-            </div>
-
-            <Table<TicketRecord>
-              rowKey="id"
-              columns={attentionColumns}
-              dataSource={attentionTickets}
-              pagination={false}
-              scroll={{ x: 980 }}
-              locale={{
-                emptyText: (
-                  <Empty description="Không có Ticket đang mở nào bị quá hạn hoặc sắp quá hạn SLA" />
-                ),
-              }}
-            />
-          </div>
-
-          {/* Hàng đợi cần điều phối ngay */}
-          <div className="iw-card">
-            <div className="iw-card-header">
-              <div>
-                <h2 className="iw-card-title">
-                  Hàng đợi cần điều phối ({dashboard.triageQueueCount} Ticket)
-                </h2>
-                <p className="iw-card-subtitle">
-                  Phân loại Ticket mới (NEW → TRIAGED) và phân công Kỹ thuật
-                  viên (TRIAGED → ASSIGNED)
-                </p>
-              </div>
-              <Button onClick={() => navigate('/supervisor/queue')}>
-                Mở toàn bộ Hàng đợi
-              </Button>
-            </div>
-
-            <Table<TicketRecord>
-              rowKey="id"
-              columns={queueColumns}
-              dataSource={queueTickets}
-              pagination={{ pageSize: 5, showSizeChanger: false }}
-              scroll={{ x: 1020 }}
-              locale={{
-                emptyText: (
-                  <Empty description="Không có Ticket nào đang chờ phân loại hoặc phân công" />
-                ),
-              }}
-            />
-          </div>
-
-          {/* Khối lượng công việc theo Technician */}
           <div className="iw-card">
             <div className="iw-card-header">
               <div>
@@ -538,12 +497,12 @@ const SupervisorHomePage = () => {
               </div>
             </div>
 
-            <Table<SupervisorTechnicianSummary>
+            <DataTable<SupervisorTechnicianSummary>
               rowKey="id"
               columns={workloadColumns}
               dataSource={dashboard.workloadByTechnician}
               pagination={false}
-              scroll={{ x: 760 }}
+              scroll={{ x: 700 }}
               locale={{
                 emptyText: (
                   <Empty description="Chưa có tài khoản Kỹ thuật viên đang hoạt động" />

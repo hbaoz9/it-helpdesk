@@ -1,3 +1,4 @@
+import { assetStatusLabels } from '../assets/assetStatusLabels';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Collapse, Descriptions, Space, Spin, Tag, Typography } from 'antd';
 import { Link } from 'react-router-dom';
@@ -41,7 +42,7 @@ function InsightContent({ ticket }: { ticket: TicketRecord }) {
     </ul>;
   }
 
-  return <Space orientation="vertical" size="middle" style={{ width: '100%', minWidth: 0 }}>
+  return <Space orientation="vertical" size={8} style={{ width: '100%', minWidth: 0 }}>
     <section style={{ overflowWrap: 'anywhere' }}>
       <Typography.Title level={5}>Dữ liệu hệ thống</Typography.Title>
       {!asset ? <Typography.Text type="secondary">Ticket không có tài sản liên kết.</Typography.Text> : <>
@@ -49,7 +50,7 @@ function InsightContent({ ticket }: { ticket: TicketRecord }) {
           <Descriptions.Item label="Tài sản">{asset.assetTag} · {asset.name}</Descriptions.Item>
           <Descriptions.Item label="Danh mục">{asset.category.name}</Descriptions.Item>
           <Descriptions.Item label="Vị trí">{asset.location || '—'}</Descriptions.Item>
-          <Descriptions.Item label="Trạng thái">{asset.status.replaceAll('_', ' ')}</Descriptions.Item>
+          <Descriptions.Item label="Trạng thái">{assetStatusLabels[asset.status]}</Descriptions.Item>
           {(asset.manufacturer || asset.model) && <Descriptions.Item label="Hãng / Model (IT)">
             {[asset.manufacturer, asset.model].filter(Boolean).join(' / ')}
           </Descriptions.Item>}
@@ -86,7 +87,7 @@ function InsightContent({ ticket }: { ticket: TicketRecord }) {
 }
 
 export default function TechnicianInsight({ ticket }: { ticket: TicketRecord }) {
-  return <Collapse style={{ marginBottom: 16 }} items={[{
-    key: 'insight', label: 'Insight · Hỗ trợ kiểm tra', children: <InsightContent key={ticket.id} ticket={ticket} />,
+  return <Collapse style={{ marginBottom: 12 }} items={[{
+    key: 'insight', label: 'Hỗ trợ kiểm tra (Insight)', children: <InsightContent key={ticket.id} ticket={ticket} />,
   }]} />;
 }

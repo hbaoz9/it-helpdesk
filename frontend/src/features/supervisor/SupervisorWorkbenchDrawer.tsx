@@ -1,3 +1,4 @@
+import { assetStatusLabels } from '../assets/assetStatusLabels';
 import { useEffect, useMemo, useState } from 'react';
 import { HardwareSnapshot } from '../assets/HardwareSnapshot';
 import {
@@ -44,7 +45,7 @@ import type {
 import { ApiError } from '../../shared/api/client';
 import TicketPriorityTag from '../../shared/components/tickets/TicketPriorityTag';
 import TicketStatusTag from '../../shared/components/tickets/TicketStatusTag';
-import { PRIORITY_METADATA } from '../../shared/components/tickets/ticketMetadata';
+import { assessmentLevelLabels, PRIORITY_METADATA } from '../../shared/components/tickets/ticketMetadata';
 import TicketRemoteSupportPanel from '../remote-support/TicketRemoteSupportPanel';
 import {
   SLA_STATUS_META,
@@ -329,7 +330,7 @@ export default function SupervisorWorkbenchDrawer({
           }
         />
       ) : ticket ? (
-        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
           {error && (
             <Alert
               type="error"
@@ -351,6 +352,15 @@ export default function SupervisorWorkbenchDrawer({
               </Space>
             }
           >
+            <Typography.Paragraph
+              style={{
+                marginTop: 0,
+                marginBottom: 12,
+                whiteSpace: 'pre-wrap',
+              }}
+            >
+              <strong>Mô tả sự cố:</strong> {ticket.description}
+            </Typography.Paragraph>
             <Descriptions column={{ xs: 1, sm: 2 }} size="small" bordered>
               <Descriptions.Item label="Mã Ticket">
                 <strong>{ticket.code}</strong>
@@ -358,18 +368,18 @@ export default function SupervisorWorkbenchDrawer({
               <Descriptions.Item label="Danh mục">
                 {ticket.category.name}
               </Descriptions.Item>
-              <Descriptions.Item label="Người gửi (Requester)">
+              <Descriptions.Item label="Người gửi">
                 {ticket.requester.fullName}
               </Descriptions.Item>
-              <Descriptions.Item label="Kỹ thuật viên (Assignee)">
+              <Descriptions.Item label="Người phụ trách">
                 {ticket.assignee?.fullName ?? (
                   <Typography.Text type="secondary">
                     Chưa phân công
                   </Typography.Text>
                 )}
               </Descriptions.Item>
-              <Descriptions.Item label="Impact × Urgency">
-                <Tag>{ticket.impact}</Tag> × <Tag>{ticket.urgency}</Tag>
+              <Descriptions.Item label="Ảnh hưởng × Khẩn cấp">
+                <Tag>{assessmentLevelLabels[ticket.impact]}</Tag> × <Tag>{assessmentLevelLabels[ticket.urgency]}</Tag>
               </Descriptions.Item>
               <Descriptions.Item label="Thời điểm tạo">
                 {formatDateTimeVi(ticket.createdAt)}
@@ -404,7 +414,7 @@ export default function SupervisorWorkbenchDrawer({
                   {ticket.asset.location || '—'}
                 </Descriptions.Item>
                 <Descriptions.Item label="Trạng thái">
-                  {ticket.asset.status.replaceAll('_', ' ')}
+                  {assetStatusLabels[ticket.asset.status]}
                 </Descriptions.Item>
                 {(ticket.asset.manufacturer || ticket.asset.model) && <Descriptions.Item label="Hãng / Model (IT)">
                   {[ticket.asset.manufacturer, ticket.asset.model].filter(Boolean).join(' / ')}
@@ -413,15 +423,6 @@ export default function SupervisorWorkbenchDrawer({
               <HardwareSnapshot snapshot={ticket.asset.hardware ?? null} />
             </>)}
 
-            <Typography.Paragraph
-              style={{
-                marginTop: 12,
-                marginBottom: 0,
-                whiteSpace: 'pre-wrap',
-              }}
-            >
-              <strong>Mô tả sự cố:</strong> {ticket.description}
-            </Typography.Paragraph>
           </Card>
 
           {/* Giám sát SLA 24/7 */}
@@ -802,7 +803,7 @@ export default function SupervisorWorkbenchDrawer({
           )}
 
           {/* Nhật ký Audit chính thức (Audit Logs) */}
-          <Card size="small" title={`Nhật ký Audit Log (${auditLogs.length})`}>
+          <Card size="small" title={`Nhật ký thay đổi (${auditLogs.length})`}>
             {auditError ? (
               <Alert
                 type="warning"
@@ -873,7 +874,7 @@ export default function SupervisorWorkbenchDrawer({
           </Card>
 
           {/* Lịch sử hoạt động Ticket */}
-          <Card size="small" title="Lịch sử hoạt động & Điều phối Ticket">
+          <Card size="small" title="Lịch sử điều phối">
             {events.length === 0 ? (
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}

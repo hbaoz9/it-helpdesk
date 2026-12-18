@@ -1,3 +1,4 @@
+import DataTable from '../../shared/components/DataTable';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -10,7 +11,6 @@ import {
   Select,
   Space,
   Spin,
-  Table,
   Tag,
   Typography,
 } from 'antd';
@@ -324,12 +324,12 @@ const SupervisorDashboardPage = () => {
       ),
     },
     {
-      title: 'Đã giao (ASSIGNED)',
+      title: 'Đã giao',
       dataIndex: 'assignedCount',
       key: 'assignedCount',
     },
     {
-      title: 'Đang xử lý (IN_PROGRESS)',
+      title: 'Đang xử lý',
       dataIndex: 'inProgressCount',
       key: 'inProgressCount',
     },
@@ -373,18 +373,13 @@ const SupervisorDashboardPage = () => {
 
   const ticketColumns: ColumnsType<TicketRecord> = [
     {
-      title: 'Mã Ticket',
-      dataIndex: 'code',
-      key: 'code',
-      width: 150,
-      render: (code: string) => <span className="iw-ticket-code">{code}</span>,
-    },
-    {
       title: 'Tiêu đề sự cố',
       dataIndex: 'title',
       key: 'title',
+      className: 'sd-table-main-cell',
       render: (title: string, record) => (
         <div>
+          <span className="iw-ticket-code sd-table-id">{record.code}</span>
           <div className="iw-ticket-title">{title}</div>
           <span className="iw-muted" style={{ fontSize: 12 }}>
             {record.category.name} · Người gửi: {record.requester.fullName}
@@ -396,7 +391,7 @@ const SupervisorDashboardPage = () => {
       title: 'Ưu tiên',
       dataIndex: 'priority',
       key: 'priority',
-      width: 135,
+      width: 105,
       render: (priority: TicketRecord['priority']) => (
         <TicketPriorityTag priority={priority} />
       ),
@@ -405,7 +400,7 @@ const SupervisorDashboardPage = () => {
       title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
-      width: 215,
+      width: 123,
       render: (status: TicketRecord['status']) => (
         <TicketStatusTag status={status} />
       ),
@@ -413,13 +408,13 @@ const SupervisorDashboardPage = () => {
     {
       title: 'Tình trạng SLA',
       key: 'sla',
-      width: 225,
+      width: 158,
       render: (_, record) => renderSupervisorSlaCell(record),
     },
     {
       title: 'Người phụ trách',
       key: 'assignee',
-      width: 165,
+      width: 130,
       render: (_, record) =>
         record.assignee ? (
           <strong>{record.assignee.fullName}</strong>
@@ -431,13 +426,14 @@ const SupervisorDashboardPage = () => {
       title: 'Thời điểm tạo',
       dataIndex: 'createdAt',
       key: 'createdAt',
-      width: 165,
+      width: 128,
       render: (val: string) => formatDateTimeVi(val),
     },
     {
       title: 'Thao tác',
       key: 'action',
-      width: 150,
+      width: 135,
+      fixed: 'right',
       render: (_, record) => (
         <Button
           type="link"
@@ -778,12 +774,12 @@ const SupervisorDashboardPage = () => {
                 </p>
               </div>
             </div>
-            <Table<SupervisorTechnicianSummary>
+            <DataTable<SupervisorTechnicianSummary>
               rowKey="id"
               columns={workloadColumns}
               dataSource={dashboard.workloadByTechnician}
               pagination={false}
-              scroll={{ x: 860 }}
+              scroll={{ x: 780 }}
               locale={{
                 emptyText: (
                   <Empty description="Chưa có Kỹ thuật viên nào đang hoạt động" />
@@ -814,7 +810,7 @@ const SupervisorDashboardPage = () => {
           </Space>
         </div>
 
-        <Row gutter={[12, 12]} style={{ marginBottom: 14 }}>
+        <Row gutter={[12, 12]} className="sd-table-filters" style={{ marginBottom: 14 }}>
           <Col xs={24} lg={6}>
             <Input.Search
               allowClear
@@ -903,7 +899,7 @@ const SupervisorDashboardPage = () => {
           />
         )}
 
-        <Table<TicketRecord>
+        <DataTable<TicketRecord>
           rowKey="id"
           loading={ticketsLoading}
           columns={ticketColumns}
@@ -917,7 +913,7 @@ const SupervisorDashboardPage = () => {
               `Hiển thị ${range[0]}–${range[1]} / ${total} Ticket`,
             onChange: (nextPage) => setPage(nextPage),
           }}
-          scroll={{ x: 1180 }}
+          scroll={{ x: 950 }}
           locale={{
             emptyText: ticketsLoading ? (
               <Typography.Text type="secondary">
