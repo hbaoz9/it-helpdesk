@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { AdminModule } from '../src/admin/admin.module.js';
 import { AssetsModule } from '../src/assets/assets.module.js';
 import { SESSION_COOKIE } from '../src/auth/auth.guard.js';
 import { SessionService } from '../src/auth/session.service.js';
@@ -11,9 +12,12 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 describe('Asset hardware inventory writes in PostgreSQL', () => {
   const adminId = randomUUID();
   const ownerId = randomUUID();
+  const nextOwnerId = randomUUID();
+  const technicianId = randomUUID();
+  const supervisorId = randomUUID();
   const categoryId = randomUUID();
   const assetIds: string[] = [];
-  const userIds = [adminId, ownerId];
+  const userIds = [adminId, ownerId, nextOwnerId, technicianId, supervisorId];
   let app: INestApplication | undefined;
   let prisma: PrismaService | undefined;
   let adminCookie: string;
@@ -21,7 +25,7 @@ describe('Asset hardware inventory writes in PostgreSQL', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      imports: [AssetsModule, InventoryModule],
+      imports: [AdminModule, AssetsModule, InventoryModule],
     }).compile();
     app = module.createNestApplication();
     await app.init();
@@ -30,6 +34,9 @@ describe('Asset hardware inventory writes in PostgreSQL', () => {
     for (const [id, code] of [
       [adminId, 'ADMIN'],
       [ownerId, 'REQUESTER'],
+      [nextOwnerId, 'REQUESTER'],
+      [technicianId, 'TECHNICIAN'],
+      [supervisorId, 'SUPERVISOR'],
     ] as const) {
       await prisma.user.create({
         data: {
@@ -61,7 +68,7 @@ describe('Asset hardware inventory writes in PostgreSQL', () => {
         await tx.assetHistory.deleteMany({ where });
         await tx.assetAssignment.deleteMany({ where });
         await tx.auditLog.deleteMany({ where: { actorId: { in: userIds } } });
-        await tx.userDevice.deleteMany({ where: { ownerId } });
+        await tx.userDevice.deleteMany({ where: { ownerId: { in: userIds } } });
         await tx.asset.deleteMany({ where: { id: { in: assetIds } } });
         await tx.assetCategory.deleteMany({ where: { id: categoryId } });
         await tx.session.deleteMany({ where: { userId: { in: userIds } } });
@@ -154,6 +161,99 @@ describe('Asset hardware inventory writes in PostgreSQL', () => {
     prisma!.auditLog.count({
       where: { entityId: linkId, action: 'ASSET_HARDWARE_SYNCED' },
     });
+
+  it('Wave 4.4: reads the merged asset timeline without sharing audit payloads or other assets', async () => {
+    const db = prisma!;
+    const { assetId, assignmentId, deviceId, linkId } = await fixture();
+    const other = await fixture();
+    const historyPath = `${assetPath(assetId)}/history`;
+    const globalHistory = '/api/v1/assets/history';
+    const cookieFor = async (id: string) => {
+      const session = await app!.get(SessionService).createSession(id);
+      return `${SESSION_COOKIE}=${session.rawToken}`;
+    };
+    const technicianCookie = await cookieFor(technicianId);
+    const supervisorCookie = await cookieFor(supervisorId);
+    const nextOwnerCookie = await cookieFor(nextOwnerId);
+    const first = submission(linkId, 0, 'QA private hardware');
+    await submit(deviceId, first).expect(201);
+    await submit(deviceId, first).expect(201);
+    await submit(other.deviceId, submission(other.linkId, 0, 'QA other asset')).expect(201);
+    await http().delete(`${assetPath(assetId)}/device-link/${linkId}`).set('Cookie', adminCookie).expect(200);
+    await http().delete(`${assetPath(assetId)}/device-link/${linkId}`).set('Cookie', adminCookie).expect(200);
+    await http().post(`${assetPath(assetId)}/return`).set('Cookie', adminCookie).send({ assignmentId, conditionAtReturn: 'GOOD' }).expect(201);
+    await http().post(`${assetPath(assetId)}/assign`).set('Cookie', adminCookie).send({ userId: nextOwnerId }).expect(201);
+    const nextAssignment = await db.assetAssignment.findFirstOrThrow({ where: { assetId, userId: nextOwnerId, returnedAt: null } });
+    const nextDevice = await db.userDevice.create({ data: { ownerId: nextOwnerId, label: 'QA private device', active: true, verificationStatus: 'VERIFIED' } });
+    await http().post(`${assetPath(assetId)}/device-link`).set('Cookie', adminCookie).send({
+      assignmentId: nextAssignment.id, userDeviceId: nextDevice.id, expectedLinkId: linkId,
+    }).expect(201);
+    const nextLink = await db.assetDeviceLink.findFirstOrThrow({ where: { assignmentId: nextAssignment.id } });
+    await http().post(`${devicePath(nextDevice.id)}/snapshot`).set('Cookie', nextOwnerCookie)
+      .send(submission(nextLink.id, 0, 'QA private second handover')).expect(201);
+
+    const legacy = await db.assetHistory.create({ data: { assetId, action: 'UPDATED', details: 'Ghi chú lịch sử cũ' } });
+    const unrelated = await db.auditLog.create({ data: {
+      actorId: adminId, entityType: 'ASSET_DEVICE_LINK', entityId: other.linkId,
+      action: 'ASSET_HARDWARE_SYNCED', afterJson: JSON.stringify({ assetId }),
+    } });
+    const wrongType = await db.auditLog.create({ data: {
+      actorId: adminId, entityType: 'USER_DEVICE', entityId: linkId, action: 'ASSET_HARDWARE_SYNCED',
+    } });
+
+    for (const cookie of [ownerCookie, nextOwnerCookie]) {
+      await http().get(historyPath).set('Cookie', cookie).expect(403);
+      await http().get(globalHistory).set('Cookie', cookie).query({ assetId }).expect(403);
+    }
+    await http().get('/api/v1/admin/audit-logs').set('Cookie', technicianCookie).expect(403);
+    await http().get(`/api/v1/inventory/assets/${assetId}/snapshot`).set('Cookie', ownerCookie).expect(404);
+    const { body: { auditLogs } } = await http().get('/api/v1/admin/audit-logs').set('Cookie', adminCookie)
+      .query({ entityType: 'ASSET_DEVICE_LINK', limit: 100 }).expect(200);
+    const expected = auditLogs.filter((log: { entityId: string }) => [linkId, nextLink.id].includes(log.entityId));
+    expect(expected).toHaveLength(5);
+    expect(expected.map((log: { action: string }) => log.action).sort()).toEqual([
+      'ASSET_DEVICE_LINK_CONFIRMED', 'ASSET_DEVICE_LINK_CONFIRMED', 'ASSET_DEVICE_LINK_ENDED',
+      'ASSET_HARDWARE_SYNCED', 'ASSET_HARDWARE_SYNCED',
+    ]);
+
+    const { body: history } = await http().get(historyPath).set('Cookie', adminCookie).expect(200);
+    for (const cookie of [technicianCookie, supervisorCookie]) {
+      await http().get(historyPath).set('Cookie', cookie).expect(200).expect(history);
+    }
+    expect(history).toContainEqual(expect.objectContaining({ id: legacy.id, details: 'Ghi chú lịch sử cũ', actor: null }));
+    expect(history.every((row: { id: string }) => row.id !== unrelated.id && row.id !== wrongType.id)).toBe(true);
+    for (const log of expected) {
+      expect(history).toContainEqual({
+        id: log.id, assetId, actorId: log.actor.id, action: log.action, createdAt: log.createdAt,
+        details: null, actor: { id: log.actor.id, fullName: log.actor.fullName },
+      });
+    }
+    const ids = history.map((item: { id: string }) => item.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(history).toEqual([...history].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)));
+
+    const pagedIds: string[] = [];
+    for (let page = 1; page <= Math.ceil(history.length / 2); page++) {
+      const { body } = await http().get(globalHistory).set('Cookie', supervisorCookie)
+        .query({ assetId, page, limit: 2 }).expect(200);
+      expect(body.total).toBe(history.length);
+      expect(body.items.every((row: { assetId: string }) => row.assetId === assetId)).toBe(true);
+      pagedIds.push(...body.items.map((row: { id: string }) => row.id));
+    }
+    expect(pagedIds).toEqual(ids);
+    await http().get(globalHistory).set('Cookie', supervisorCookie).query({ assetId, page: 99, limit: 2 })
+      .expect(200).expect({ items: [], total: history.length, page: 99, limit: 2 });
+    await http().get(globalHistory).set('Cookie', technicianCookie)
+      .query({ assetId, search: `QA-${assetId}`, dateFrom: '2020-01-01', type: 'UPDATED' }).expect(200)
+      .expect(({ body }) => expect(body.items.map((item: { id: string }) => item.id)).toEqual([legacy.id]));
+
+    const emptyId = randomUUID();
+    assetIds.push(emptyId);
+    await db.asset.create({ data: { id: emptyId, categoryId, assetTag: `QA-${emptyId}`, name: 'QA without history' } });
+    await http().get(`${assetPath(emptyId)}/history`).set('Cookie', technicianCookie).expect(200).expect([]);
+    await http().get(globalHistory).set('Cookie', supervisorCookie).query({ assetId: emptyId }).expect(200)
+      .expect({ items: [], total: 0, page: 1, limit: 50 });
+  });
 
   it('AC10: rejects an approved preview after the asset is returned through the API', async () => {
     const { assetId, assignmentId, deviceId, linkId } = await fixture();

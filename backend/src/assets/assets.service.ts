@@ -10,6 +10,7 @@ import { Prisma, type AssetCondition, type AssetStatus } from '../generated/pris
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { requesterTicketAssetScope } from './ticket-asset-scope.js';
+import { readAssetHistory } from './asset-history-read.js';
 import { ASSIGNABLE_CONDITIONS, recentIncidentWindow, warrantyAttention, warrantyWindow } from './asset-attention.js';
 import {
   assetDeviceLinkInclude,
@@ -1097,11 +1098,8 @@ export class AssetsService {
     this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
     this.assertId(id);
     await this.requireAsset(id);
-    return this.prisma.assetHistory.findMany({
-      where: { assetId: id },
-      include: { actor: { select: { id: true, fullName: true } } },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    });
+    const { items } = await readAssetHistory(this.prisma, { assetId: id });
+    return items.map(({ asset: _asset, ...item }) => item);
   }
 
   async relatedTickets(user: AuthenticatedUser, id: string) {
@@ -1123,41 +1121,7 @@ export class AssetsService {
 
   async historyRecords(user: AuthenticatedUser, query: AssetRecordsQueryDto) {
     this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
-    const where: Prisma.AssetHistoryWhereInput = {
-      ...(query.assetId ? { assetId: query.assetId } : {}),
-      ...(query.type ? { action: query.type } : {}),
-      ...(query.dateFrom || query.dateTo
-        ? {
-            createdAt: {
-              ...(query.dateFrom ? { gte: query.dateFrom } : {}),
-              ...(query.dateTo ? { lte: query.dateTo } : {}),
-            },
-          }
-        : {}),
-      ...(query.search
-        ? {
-            asset: {
-              OR: [
-                { assetTag: { contains: query.search, mode: 'insensitive' } },
-                { name: { contains: query.search, mode: 'insensitive' } },
-              ],
-            },
-          }
-        : {}),
-    };
-    const [items, total] = await Promise.all([
-      this.prisma.assetHistory.findMany({
-        where,
-        include: {
-          asset: { select: { id: true, assetTag: true, name: true } },
-          actor: { select: { id: true, fullName: true } },
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-      }),
-      this.prisma.assetHistory.count({ where }),
-    ]);
+    const { items, total } = await readAssetHistory(this.prisma, query, query);
     return { items, total, page: query.page, limit: query.limit };
   }
 

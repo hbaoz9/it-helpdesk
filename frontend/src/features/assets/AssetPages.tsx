@@ -23,7 +23,6 @@ import {
   Statistic,
   Tabs,
   Tag,
-  Tooltip,
   Typography,
   message,
 } from 'antd';
@@ -63,6 +62,7 @@ import {
   updateAssetCategory,
   updateAssetMaintenance,
   updateAssetStatus,
+import { assetDeviceActionLabels, isAssetDeviceAction } from './assetDeviceActivity';
 } from '../../shared/api/assets';
 import { getAdminUsers as listAdminUsers } from '../../shared/api/admin';
 import AssetDeviceLinkPanel from './AssetDeviceLinkPanel';
@@ -164,6 +164,7 @@ const maintenanceStatusTransitions: Record<MaintenanceStatus, MaintenanceStatus[
 };
 const maintenanceTypeLabels: Record<AssetMaintenanceType, string> = {
   REPAIR: 'Sửa chữa',
+  ...assetDeviceActionLabels,
   MAINTENANCE: 'Bảo trì',
   UPGRADE: 'Nâng cấp',
   INSPECTION: 'Kiểm tra',
@@ -248,6 +249,9 @@ interface HistoryActivityDisplay {
   summary: string;
   before?: string;
   after?: string;
+  if (isAssetDeviceAction(record.type)) {
+    return { summary: assetDeviceActionLabels[record.type], changedFields: [] };
+  }
   changedFields: string[];
   legacyText?: string;
 }
@@ -453,6 +457,13 @@ export function MyAssignedAssetsPage() {
 type AssetFormValues = {
   code?: string;
   sharedReportable?: boolean;
+function AssetHistorySummary({ record, onOpen }: { record: AssetHistoryRecord; onOpen: () => void }) {
+  return <div className="asset-history-summary">
+    <span className="asset-history-preview">{formatHistoryActivity(record).summary}</span>
+    <Button type="link" size="small" onClick={onOpen}>Xem chi tiết</Button>
+  </div>;
+}
+
   name: string;
   categoryId: string;
   brand?: string;
@@ -536,7 +547,7 @@ function AssetHistoryDetailDrawer({ record, asset, onClose }: {
   const displayAsset = asset ?? record.asset;
   const assetName = cleanHistoryText(displayAsset?.name);
   const assetCode = cleanHistoryText(displayAsset?.code);
-  return <Drawer title="Chi tiết hoạt động" open onClose={onClose} width="min(560px, 100vw)">
+  return <Drawer title="Chi tiết hoạt động" open onClose={onClose} size="min(560px, 100vw)" className="asset-history-detail">
     <Descriptions bordered column={1} size="small">
       <Descriptions.Item label="Tài sản">
         <Space direction="vertical" size={0}>
@@ -688,14 +699,11 @@ function AssetDetailDrawer({ assetId, open, onClose, isAdmin, onEdit, onChanged 
         </> },
         { key: 'history', label: 'Lịch sử', children: <>
           <Typography.Title level={5}>Thay đổi tài sản ({history.length})</Typography.Title>
-          <DataTable size="small" scroll={{ x: 'max-content' }} rowKey="id" dataSource={history} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có lịch sử' }} columns={[
-          { title: 'Sự kiện', dataIndex: 'type', render: (value: string) => historyActionLabel(value) },
-          { title: 'Chi tiết', render: (_, item) => {
-            const activity = formatHistoryActivity(item);
-            return <Tooltip title={activity.summary}><Button type="link" style={{ padding: 0, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} onClick={() => setSelectedHistory(item)}>{activity.summary}</Button></Tooltip>;
-          } },
-          { title: 'Người thực hiện', render: (_, item) => item.actor?.fullName ?? '—' },
-          { title: 'Thời gian', dataIndex: 'createdAt', render: historyDateTimeText },
+          <DataTable size="small" tableLayout="fixed" scroll={{ x: 620 }} rowKey="id" dataSource={history} pagination={{ pageSize: 5 }} locale={{ emptyText: 'Chưa có lịch sử' }} columns={[
+          { title: 'Sự kiện', width: 150, dataIndex: 'type', render: (value: string) => historyActionLabel(value) },
+          { title: 'Chi tiết', render: (_, item) => <AssetHistorySummary record={item} onOpen={() => setSelectedHistory(item)} /> },
+          { title: 'Người thực hiện', width: 140, render: (_, item) => item.actor?.fullName ?? '—' },
+          { title: 'Thời gian', width: 155, dataIndex: 'createdAt', render: historyDateTimeText },
         ]} />
         {canSeeAssignments && <section className="asset-detail-section">
           <Typography.Title level={5}>Phân công và hoàn trả ({assignments.length})</Typography.Title>
@@ -1128,33 +1136,26 @@ export function AssetHistoryPage() {
   const filtered = records.filter((item) => {
     const asset = item.asset ?? assetById.get(item.assetId);
     const date = item.createdAt.slice(0, 10);
-    return `${asset?.code ?? ''} ${asset?.name ?? ''} ${item.type} ${item.description} ${item.actor?.fullName ?? ''}`.toLowerCase().includes(query.toLowerCase())
+    return `${asset?.code ?? ''} ${asset?.name ?? ''} ${item.type} ${historyActionLabel(item.type)} ${item.description} ${item.actor?.fullName ?? ''}`.toLowerCase().includes(query.toLowerCase())
       && (!assetId || item.assetId === assetId)
       && (!action || item.type === action)
       && (!dateFrom || date >= dateFrom)
       && (!dateTo || date <= dateTo);
   });
   const columns: ColumnsType<AssetHistoryRecord> = [
-    { title: 'Thời gian', dataIndex: 'createdAt', render: historyDateTimeText },
-    { title: 'Tài sản', render: (_, item) => {
+    { title: 'Thời gian', width: 155, dataIndex: 'createdAt', render: historyDateTimeText },
+    { title: 'Tài sản', width: 175, render: (_, item) => {
       const asset = item.asset ?? assetById.get(item.assetId);
       return asset
         ? <><strong>{cleanHistoryText(asset.code) || '—'}</strong><br />{cleanHistoryText(asset.name) || 'Không xác định'}</>
         : 'Không xác định';
     } },
-    { title: 'Sự kiện', dataIndex: 'type', render: (value: string) => <Tag>{historyActionLabel(value)}</Tag> },
-    { title: 'Chi tiết', ellipsis: true, render: (_, item) => {
-      const activity = formatHistoryActivity(item);
-      return <Tooltip title={activity.summary}>
-        <Button type="link" style={{ padding: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} onClick={() => setSelectedRecord(item)}>
-          {activity.summary}
-        </Button>
-      </Tooltip>;
-    } },
-    { title: 'Người thực hiện', render: (_, item) => cleanHistoryText(item.actor?.fullName) || '—' },
+    { title: 'Sự kiện', width: 160, dataIndex: 'type', render: (value: string) => <Tag>{historyActionLabel(value)}</Tag> },
+    { title: 'Chi tiết', render: (_, item) => <AssetHistorySummary record={item} onOpen={() => setSelectedRecord(item)} /> },
+    { title: 'Người thực hiện', width: 145, render: (_, item) => cleanHistoryText(item.actor?.fullName) || '—' },
   ];
   return <div className="iw-stack">
-    <PageHeader title="Lịch sử tài sản" subtitle="Nhật ký tạo mới, thay đổi trạng thái, phân công và bảo trì" actions={<Button icon={<ReloadOutlined />} onClick={() => void load()}>Làm mới</Button>} />
+    <PageHeader title="Lịch sử tài sản" subtitle="Nhật ký thay đổi tài sản, cấp phát, bảo trì và thiết bị liên kết" actions={<Button icon={<ReloadOutlined />} onClick={() => void load()}>Làm mới</Button>} />
     {error && <Alert type="error" showIcon message="Không tải được dữ liệu" description={error} action={<Button size="small" onClick={() => void load()}>Thử lại</Button>} />}
     <Card>
       <div className="asset-filters sd-table-filters">
@@ -1164,7 +1165,7 @@ export function AssetHistoryPage() {
         <Input aria-label="Từ ngày" title="Từ ngày" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} style={{ width: 160 }} />
         <Input aria-label="Đến ngày" title="Đến ngày" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} style={{ width: 160 }} />
       </div>
-      <DataTable scroll={{ x: 850 }} rowKey="id" columns={columns} dataSource={filtered} loading={loading} pagination={{ pageSize: 10 }} locale={{ emptyText: 'Chưa có lịch sử tài sản' }} />
+      {(!error || records.length > 0) && <DataTable tableLayout="fixed" scroll={{ x: 850 }} rowKey="id" columns={columns} dataSource={filtered} loading={loading} pagination={{ pageSize: 10 }} locale={{ emptyText: 'Chưa có lịch sử tài sản' }} />}
     </Card>
     <AssetHistoryDetailDrawer
       record={selectedRecord}

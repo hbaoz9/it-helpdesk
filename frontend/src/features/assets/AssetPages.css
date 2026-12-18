@@ -35,3 +35,14 @@
 .asset-filters > .ant-input-search { flex: 1 1 220px; max-width: 360px; }
 .asset-table-card .sd-data-table--stacked .ant-table-cell { white-space: normal; }
 .asset-table-card .sd-data-table--stacked .asset-identity { width: auto; }
+
+.asset-history-summary { display: grid; justify-items: start; min-width: 0; }
+.asset-history-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.asset-history-summary .ant-btn { padding-inline: 0; }
+.asset-history-detail .ant-descriptions-item-content { overflow-wrap: anywhere; white-space: pre-wrap; }

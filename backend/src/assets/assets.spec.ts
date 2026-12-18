@@ -688,10 +688,9 @@ describe('AssetsService', () => {
   });
 
   it('filters and paginates collection history records', async () => {
-    const findMany = vi.fn().mockResolvedValue([]);
-    const count = vi.fn().mockResolvedValue(0);
+    const $queryRaw = vi.fn().mockResolvedValue([{ id: null, total: 15n }]);
     const service = new AssetsService({
-      assetHistory: { findMany, count },
+      $queryRaw,
     } as unknown as PrismaService);
     const query = AssetRecordsQueryDto.validate({
       assetId: '10000000-0000-4000-8000-000000000002',
@@ -701,22 +700,15 @@ describe('AssetsService', () => {
       limit: 10,
     });
 
-    await service.historyRecords(
-      { ...requester, roles: ['SUPERVISOR'] },
-      query,
-    );
-
-    expect(findMany).toHaveBeenCalledWith(
+    await expect(service.historyRecords({ ...requester, roles: ['SUPERVISOR'] }, query))
+      .resolves.toEqual({ items: [], total: 15, page: 2, limit: 10 });
+    expect($queryRaw).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          assetId: query.assetId,
-          action: 'STATUS_CHANGED',
-          createdAt: { gte: query.dateFrom },
-        }),
-        skip: 10,
-        take: 10,
+        text: expect.stringMatching(/a\.id = \$1::uuid[\s\S]*action = \$2[\s\S]*created_at >= \$3[\s\S]*ORDER BY created_at DESC, id DESC LIMIT \$4 OFFSET \$5/),
+        values: [query.assetId, 'STATUS_CHANGED', query.dateFrom, 10, 10],
       }),
     );
-    expect(count).toHaveBeenCalledOnce();
+    await expect(service.historyRecords(requester, query)).rejects.toThrow(ForbiddenException);
+    expect($queryRaw).toHaveBeenCalledOnce();
   });
 });
