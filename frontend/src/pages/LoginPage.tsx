@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { homePath } from '../app/workspaces';
 import { ApiError } from '../shared/api/client';
 import { useAuth } from '../shared/auth/useAuth';
+import BrandMark from '../shared/layout/BrandMark';
 import { reportAssetId, reportTicketPath } from '../features/assets/quickReport';
 import './LoginPage.css';
 
@@ -51,7 +52,7 @@ export default function LoginPage() {
     <div className="login-top"><Link to="/"><ArrowLeftOutlined /> Về trang chủ</Link></div>
     <div className="login-panel">
       <section className="login-story" aria-label="Giới thiệu SmartDesk">
-        <div className="login-brand"><span className="login-brand-mark">S</span><span><strong>SmartDesk</strong><small>INTELLIGENT IT SUPPORT</small></span></div>
+        <div className="login-brand"><BrandMark className="login-brand-mark" size={42} /><span><strong>SmartDesk</strong><small>INTELLIGENT IT SUPPORT</small></span></div>
         <div className="login-story-copy">
           <h1>Luôn có người hỗ trợ khi bạn cần.</h1>
           <p>Hỏi AI, gửi sự cố, theo dõi tiến độ — một điểm đến cho nhu cầu hỗ trợ IT nội bộ.</p>

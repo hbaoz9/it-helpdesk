@@ -227,9 +227,11 @@ export default function CreateTicketPage() {
     <div className="requester-page requester-ticket-form">
       {contextHolder}
       <Modal
+        rootClassName="ai-chat-draft-confirm"
         title="Thay nội dung bằng gợi ý AI?"
         open={pendingAiDraft !== null}
         zIndex={1100}
+        mask={{ closable: false }}
         okText="Áp dụng gợi ý"
         cancelText="Giữ nội dung hiện tại"
         onCancel={() => setPendingAiDraft(null)}
@@ -495,7 +497,7 @@ export default function CreateTicketPage() {
                 showIcon
                 title="Mức ưu tiên được xác định theo ảnh hưởng và mức khẩn cấp bạn chọn."
               />
-              <Button className="requester-form-ai" htmlType="button" onClick={(event) => openAiChat(event.currentTarget)}>
+              <Button className="requester-form-ai" data-ai-chat-trigger htmlType="button" onClick={(event) => openAiChat(event.currentTarget)}>
                 Mở trợ lý AI
               </Button>
             </Card>

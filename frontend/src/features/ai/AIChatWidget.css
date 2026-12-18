@@ -1,4 +1,4 @@
-/* The launcher has its own space outside the Requester scroll pane. */
+/* Desktop reserves a dock; on mobile the launcher floats over the scroll pane. */
 .smartdesk-shell.smartdesk-shell--requester {
   --ai-launcher-size: 52px;
   --ai-dock-height: calc(var(--ai-launcher-size) + 20px + env(safe-area-inset-bottom, 0px));
@@ -209,7 +209,16 @@
   border-radius: var(--sd-surface-radius);
 }
 
-@media (max-width: 767px) {
+@media (width < 768px) {
+  .smartdesk-shell--requester > .smartdesk-main {
+    height: 100dvh;
+    scroll-padding-bottom: var(--ai-dock-height);
+  }
+
+  .smartdesk-shell--requester .smartdesk-content {
+    padding-bottom: var(--ai-dock-height);
+  }
+
   .ai-chat-panel {
     --ai-top-gap: max(8px, env(safe-area-inset-top, 0px));
     --ai-bottom-gap: max(8px, env(safe-area-inset-bottom, 0px));
@@ -218,9 +227,18 @@
     right: max(8px, env(safe-area-inset-right, 0px));
     bottom: calc(var(--ai-viewport-bottom, 0px) + var(--ai-bottom-gap));
     width: auto;
-    height: min(640px, calc(var(--ai-visible-height) - var(--ai-top-gap) - var(--ai-bottom-gap)));
+    max-width: 480px;
+    margin-inline-start: auto;
+    height: min(
+      640px,
+      max(300px, calc(var(--ai-visible-height) * 0.6)),
+      calc(var(--ai-visible-height) - var(--ai-top-gap) - var(--ai-bottom-gap))
+    );
   }
 
-  .ai-chat-panel--short .ai-chat-suggestions { display: none; }
+  .ai-chat-suggestions { flex-shrink: 1; min-height: 0; overflow-y: auto; }
+  .ai-chat-panel--short :is(.ai-chat-header, .ai-chat-input, .ai-chat-suggestions, .ai-chat-conversation) {
+    padding-block: var(--sd-space-1);
+  }
   .ai-chat-input textarea { font-size: 16px; }
 }

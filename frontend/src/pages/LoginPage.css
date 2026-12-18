@@ -5,7 +5,7 @@
 .login-panel { display: grid; grid-template-columns: 1fr .94fr; max-width: 1240px; min-height: min(720px, calc(100vh - 115px)); margin: auto; overflow: hidden; border: 1px solid #e4eaf4; border-radius: 24px; background: #fff; box-shadow: 0 20px 60px rgba(37, 60, 100, .09); }
 .login-story { display: flex; flex-direction: column; justify-content: space-between; min-height: 610px; padding: clamp(30px, 5vw, 64px); color: #fff; background: radial-gradient(circle at 78% 12%, #3478eb 0, transparent 40%), linear-gradient(145deg, #285fd0 0%, #163a86 100%); }
 .login-brand { display: flex; align-items: center; gap: 12px; }
-.login-brand-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: #62a1f7; font-weight: 800; font-size: 22px; box-shadow: 0 6px 20px rgba(0,0,0,.14); }
+.login-brand-mark { flex: none; }
 .login-brand strong, .login-brand small { display: block; }
 .login-brand strong { font-size: 19px; }
 .login-brand small { font-size: 10px; letter-spacing: .12em; opacity: .82; }

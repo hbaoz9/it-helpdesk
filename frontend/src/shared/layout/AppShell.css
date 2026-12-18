@@ -16,6 +16,7 @@
 }
 
 .smartdesk-sidebar {
+  --sd-nav-icon-size: 32px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -35,15 +36,8 @@
 }
 
 .smartdesk-logo {
-  display: grid;
-  flex: 0 0 30px;
-  height: 30px;
-  place-items: center;
-  border-radius: var(--sd-control-radius);
-  color: var(--sd-surface);
-  background: var(--sd-brand);
-  font-size: 16px;
-  font-weight: 700;
+  display: block;
+  flex: none;
 }
 
 .smartdesk-sidebar-label,
@@ -55,7 +49,10 @@
 }
 
 .smartdesk-sidebar .ant-menu { border: 0; background: transparent; }
-.smartdesk-sidebar .ant-menu-item {
+.smartdesk-sidebar .ant-menu .ant-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
   width: 100%;
   height: 36px;
   margin: 2px 0;
@@ -65,8 +62,26 @@
   line-height: 36px;
 }
 
-.smartdesk-sidebar .ant-menu-item .anticon { font-size: 16px; }
+.smartdesk-sidebar .ant-menu .ant-menu-item > .ant-menu-item-icon {
+  display: grid;
+  flex: 0 0 var(--sd-nav-icon-size);
+  place-items: center;
+  width: var(--sd-nav-icon-size);
+  font-size: 16px;
+  line-height: 1;
+}
+.smartdesk-sidebar .ant-menu .ant-menu-item > .ant-menu-title-content { margin-inline-start: var(--sd-space-2); }
 .smartdesk-sidebar .ant-menu-item-selected { background: var(--sd-brand-tint); color: var(--sd-brand); font-weight: 600; }
+.smartdesk-sidebar .ant-menu .ant-menu-item-selected::before {
+  position: absolute;
+  inset-block: 8px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  pointer-events: none;
+  content: '';
+}
 
 .smartdesk-nav-link {
   display: flex !important;
@@ -103,8 +118,8 @@
 }
 .smartdesk-sidebar-profile-avatar {
   display: grid;
-  flex: 0 0 30px;
-  height: 30px;
+  flex: 0 0 var(--sd-nav-icon-size);
+  height: var(--sd-nav-icon-size);
   place-items: center;
   border-radius: var(--sd-control-radius);
   background: var(--sd-brand-tint);
@@ -124,15 +139,19 @@
 .smartdesk-sidebar-profile-info small { font-size: 11px; }
 .smartdesk-role-pill { font-size: 11px; }
 
-.smartdesk-sidebar.is-collapsed :is(.smartdesk-brand > span:not(.smartdesk-logo), .smartdesk-sidebar-label, .ant-menu-item-group-title, .smartdesk-sidebar-profile-info) {
+.smartdesk-sidebar.is-collapsed :is(.smartdesk-brand-name, .smartdesk-sidebar-label, .ant-menu-item-group-title, .smartdesk-sidebar-profile-info) {
   display: none;
 }
-.smartdesk-sidebar.is-collapsed .ant-menu-item {
+.smartdesk-sidebar.is-collapsed :is(.smartdesk-brand, .smartdesk-sidebar-profile) {
+  justify-content: center;
+  padding-inline: 0;
+}
+.smartdesk-sidebar.is-collapsed .ant-menu .ant-menu-item {
   justify-content: center;
   padding-inline: 0 !important;
   text-align: center;
 }
-.smartdesk-sidebar.is-collapsed .ant-menu-title-content {
+.smartdesk-sidebar.is-collapsed .ant-menu .ant-menu-item > .ant-menu-title-content {
   flex: 0 0 0;
   min-width: 0;
   margin-inline: 0 !important;
@@ -158,8 +177,12 @@
   align-items: center;
   gap: var(--sd-space-2);
 }
-.smartdesk-header-left { min-width: 0; }
-.smartdesk-header-actions { flex: none; }
+.smartdesk-header-left,
+.smartdesk-header-actions { min-width: 0; }
+.smartdesk-header-logo,
+.smartdesk-header-left > .ant-btn,
+.smartdesk-header-actions > .smartdesk-bell { flex: none; }
+.smartdesk-header .smartdesk-bell { width: 36px; height: 36px; }
 .smartdesk-header .ant-btn-icon { font-size: 16px; }
 .smartdesk-breadcrumb {
   overflow: hidden;
@@ -169,10 +192,16 @@
   white-space: nowrap;
 }
 .smartdesk-breadcrumb strong { color: var(--sd-text); font-weight: 600; }
-.smartdesk-account { max-width: 200px; }
-.smartdesk-account > span:not(.ant-avatar) { overflow: hidden; text-overflow: ellipsis; }
+.smartdesk-header .smartdesk-account { height: 36px; min-width: 0; max-width: 208px; }
+.smartdesk-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .smartdesk-account .ant-avatar { flex: none; background: var(--sd-brand-tint); color: var(--sd-brand); }
-.smartdesk-account-chevron { color: var(--sd-secondary); font-size: 11px; }
+.smartdesk-account-chevron { flex: none; color: var(--sd-secondary); font-size: 11px; }
+.smartdesk-account-details {
+  display: grid;
+  max-width: min(240px, 78vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .smartdesk-content {
   min-width: 0;
   width: 100%;
@@ -225,10 +254,10 @@
 .smartdesk-notification time { color: var(--sd-secondary); font-size: 12px; }
 .smartdesk-notification-title .ant-tag { flex-shrink: 0; margin: 0; }
 
-@media (max-width: 1199px) {
+@media (width < 1200px) {
   .smartdesk-header.ant-layout-header { padding-inline: var(--sd-space-4); }
 }
-@media (max-width: 1023px) {
+@media (width < 1024px) {
   .smartdesk-header .global-search { flex: none; padding: 0; }
   .smartdesk-header .global-search-trigger {
     justify-content: center;
@@ -240,15 +269,15 @@
   .smartdesk-header .global-search-trigger > span:nth-child(2),
   .smartdesk-header .global-search-trigger kbd { display: none; }
 }
-@media (max-width: 767px) {
+@media (width < 768px) {
   .smartdesk-sider.ant-layout-sider,
   .smartdesk-collapse-toggle,
-  .smartdesk-breadcrumb-prefix,
-  .smartdesk-account > span:not(.ant-avatar) { display: none; }
+  .smartdesk-breadcrumb-prefix { display: none; }
   .smartdesk-menu-toggle { display: inline-flex; }
   .smartdesk-header.ant-layout-header,
   .smartdesk-content { padding-inline: var(--sd-space-3); }
   .smartdesk-header-actions, .smartdesk-header-left { gap: var(--sd-space-1); }
-  .smartdesk-account { padding-inline: var(--sd-space-1); }
+  .smartdesk-header .smartdesk-account { gap: var(--sd-space-1); padding-inline: var(--sd-space-1); }
+  .smartdesk-account-name { max-width: 18vw; }
   .smartdesk-content { padding-block-start: var(--sd-space-4); }
 }

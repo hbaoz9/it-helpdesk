@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Spin, Typography } from 'antd';
 import {
   CloseOutlined,
@@ -37,7 +37,7 @@ function createWelcomeMessage(): ChatMessage {
 interface AIChatWidgetProps {
   open: boolean;
   onOpen: (trigger: HTMLElement) => void;
-  onClose: (fallbackTrigger: HTMLElement | null) => void;
+  onClose: (fallbackTrigger: HTMLElement | null, restoreFocus?: boolean) => void;
   onApplyDraft: (draft: TicketAiDraft) => boolean;
 }
 
@@ -54,6 +54,53 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const inFlightRef = useRef(false);
   const nextIdRef = useRef(1);
+  const editorPosition = useRef<{
+    start: number;
+    end: number;
+    direction: HTMLTextAreaElement['selectionDirection'];
+    scrollTop: number;
+    scrollLeft: number;
+  } | null>(null);
+  const conversationPosition = useRef({ top: 0, atBottom: true });
+
+  const rememberConversationPosition = useCallback((conversation: HTMLDivElement) => {
+    const { scrollTop, scrollHeight, clientHeight } = conversation;
+    conversationPosition.current = {
+      top: scrollTop,
+      atBottom: scrollHeight - clientHeight - scrollTop <= 1,
+    };
+  }, []);
+
+  const closePanel = useCallback((restoreFocus = true) => {
+    const textarea = textareaRef.current;
+    if (textarea) {
+      editorPosition.current = {
+        start: textarea.selectionStart,
+        end: textarea.selectionEnd,
+        direction: textarea.selectionDirection,
+        scrollTop: textarea.scrollTop,
+        scrollLeft: textarea.scrollLeft,
+      };
+    }
+    const conversation = conversationRef.current;
+    if (conversation) rememberConversationPosition(conversation);
+    onClose(restoreFocus ? launcherRef.current : null, restoreFocus);
+  }, [onClose, rememberConversationPosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismissOutside = (event: MouseEvent) => {
+      const inside = event.composedPath().some((node) =>
+        node === panelRef.current ||
+        node === launcherRef.current ||
+        (node instanceof Element && node.matches('[data-ai-chat-trigger], .ai-chat-draft-confirm')),
+      );
+      if (!inside) closePanel(false);
+    };
+    // Form controls can stop bubbling; observe without consuming their click.
+    document.addEventListener('click', dismissOutside, true);
+    return () => document.removeEventListener('click', dismissOutside, true);
+  }, [open, closePanel]);
 
   useEffect(() => {
     if (!open) return;
@@ -72,11 +119,19 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
     viewport?.addEventListener('scroll', positionSheet);
     window.addEventListener('resize', positionSheet);
     const frame = window.requestAnimationFrame(() => {
+      // Keep any focus or selection the user already made in the opened panel.
+      if (panel.contains(document.activeElement)) return;
+      const textarea = textareaRef.current;
       // Let mobile users choose when to open the software keyboard.
-      const focusTarget = window.matchMedia('(max-width: 767px)').matches
-        ? panel
-        : textareaRef.current;
-      focusTarget?.focus({ preventScroll: true });
+      const desktop = window.matchMedia('(min-width: 768px)').matches;
+      const focusTarget = desktop && textarea && !textarea.disabled ? textarea : panel;
+      focusTarget.focus({ preventScroll: true });
+      const saved = editorPosition.current;
+      if (textarea && saved) {
+        textarea.setSelectionRange(saved.start, saved.end, saved.direction);
+        textarea.scrollTop = saved.scrollTop;
+        textarea.scrollLeft = saved.scrollLeft;
+      }
     });
     return () => {
       window.cancelAnimationFrame(frame);
@@ -86,10 +141,11 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
     };
   }, [open]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const conversation = conversationRef.current;
     if (conversation) {
-      conversation.scrollTop = conversation.scrollHeight;
+      const { atBottom, top } = conversationPosition.current;
+      conversation.scrollTop = atBottom ? conversation.scrollHeight : top;
     }
   }, [messages, loading, open]);
 
@@ -170,8 +226,6 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
     }
   };
 
-  const closePanel = () => onClose(launcherRef.current);
-
   return (
     <>
       <button
@@ -218,19 +272,24 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
                 icon={<MinusOutlined />}
                 aria-label="Thu nhỏ SmartDesk AI"
                 title="Thu nhỏ"
-                onClick={closePanel}
+                onClick={() => closePanel()}
               />
               <Button
                 type="text"
                 icon={<CloseOutlined />}
                 aria-label="Đóng SmartDesk AI"
                 title="Đóng"
-                onClick={closePanel}
+                onClick={() => closePanel()}
               />
             </div>
           </header>
 
-          <div className="ai-chat-conversation" ref={conversationRef} aria-live="polite">
+          <div
+            className="ai-chat-conversation"
+            ref={conversationRef}
+            aria-live="polite"
+            onScroll={(event) => rememberConversationPosition(event.currentTarget)}
+          >
             {messages.map((message) => {
               if (message.role === 'welcome') {
                 return (
