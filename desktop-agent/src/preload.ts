@@ -43,6 +43,13 @@ const bridge: AgentBridge = {
     ipcRenderer.on('agent:state', handler);
     return () => ipcRenderer.removeListener('agent:state', handler);
   },
+  confirmClose: () => ipcRenderer.invoke('agent:confirm-close'),
+  onCloseRequested: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on('agent:close-requested', handler);
+    return () =>
+      ipcRenderer.removeListener('agent:close-requested', handler);
+  },
   onEmergencyStop: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, reason: string) =>
       listener(reason);
