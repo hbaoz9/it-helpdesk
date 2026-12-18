@@ -1,0 +1,489 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-canvas: #F4F6FB;
+    --ink-primary: #17243D;
+    --blue-twilight: #2F4375;
+    --blue-periwinkle: #516BA4;
+    --blue-mist: #8499C7;
+    --blue-lavender: #B4BDDE;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #F4F6FB;
+    color: #17243D;
+    font-family: 'JetBrains Mono', 'Noto Sans JP', monospace;
+  }
+}
+
+.font-jp {
+  font-family: 'JetBrains Mono', 'Noto Sans JP', monospace;
+}
+
+.font-display {
+  font-family: 'JetBrains Mono', 'Noto Sans JP', monospace;
+}
+
+.font-mono-tech {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes dinoRunBob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-1.1px);
+  }
+}
+
+@keyframes dinoLegStepA {
+  0%, 49.9% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes dinoLegStepB {
+  0%, 49.9% {
+    opacity: 0;
+  }
+  50%, 100% {
+    opacity: 1;
+  }
+}
+
+@keyframes groundScroll {
+  0% {
+    transform: translateX(0px);
+  }
+  100% {
+    transform: translateX(-440px);
+  }
+}
+
+@keyframes dinoJumpArc {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  45% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes pulseWave {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes liveBlink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.animate-dino-run {
+  animation: dinoRunBob 0.24s steps(2, end) infinite;
+}
+
+.animate-dino-run-fast {
+  animation: dinoRunBob 0.12s steps(2, end) infinite;
+}
+
+.animate-dino-leg-a {
+  animation: dinoLegStepA 0.24s steps(1, end) infinite;
+}
+
+.animate-dino-leg-b {
+  animation: dinoLegStepB 0.24s steps(1, end) infinite;
+}
+
+.animate-dino-leg-a-fast {
+  animation: dinoLegStepA 0.12s steps(1, end) infinite;
+}
+
+.animate-dino-leg-b-fast {
+  animation: dinoLegStepB 0.12s steps(1, end) infinite;
+}
+
+.animate-ground-scroll {
+  animation: groundScroll 2s linear infinite;
+}
+
+.animate-ground-scroll-fast {
+  animation: groundScroll 0.85s linear infinite;
+}
+
+.animate-dino-jump {
+  animation: dinoJumpArc 0.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-signal-wave {
+  animation: pulseWave 1.8s ease-in-out infinite;
+}
+
+@keyframes bootBrandSlowReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(5px) scale(0.96);
+  }
+  18% {
+    opacity: 0.14;
+    transform: translateY(3px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bootBackdropDissolve {
+  0%, 62% {
+    opacity: 1;
+  }
+  92%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes bootDinoMorphDissolve {
+  0%, 72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes bootGroundDecel {
+  0% {
+    transform: translateX(0px);
+  }
+  15% {
+    transform: translateX(-135px);
+  }
+  25% {
+    transform: translateX(-220px);
+  }
+  35% {
+    transform: translateX(-295px);
+  }
+  50% {
+    transform: translateX(-390px);
+  }
+  62% {
+    transform: translateX(-448px);
+  }
+  70% {
+    transform: translateX(-484px);
+  }
+  75%, 100% {
+    transform: translateX(-490px);
+  }
+}
+
+@keyframes bootDinoJumpDecel {
+  0%, 13%, 37%, 100% {
+    transform: translateY(0px);
+  }
+  19% {
+    transform: translateY(-38px);
+  }
+  25% {
+    transform: translateY(-56px);
+  }
+  31% {
+    transform: translateY(-38px);
+  }
+}
+
+@keyframes bootStarTwinkle {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes bootCloudDrift {
+  0% {
+    transform: translateX(0px);
+  }
+  100% {
+    transform: translateX(-38px);
+  }
+}
+
+.animate-live-dot {
+  animation: liveBlink 1.3s ease-in-out infinite;
+}
+
+.animate-boot-brand-slow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bootBrandSlowReveal 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-boot-backdrop-dissolve {
+  animation: bootBackdropDissolve 2.4s ease-in-out forwards;
+}
+
+.animate-boot-dino-dissolve {
+  animation: bootDinoMorphDissolve 2.4s ease-in-out forwards;
+}
+
+.animate-boot-ground-decel {
+  animation: bootGroundDecel 2.4s linear forwards;
+}
+
+.animate-boot-dino-jump-decel {
+  animation: bootDinoJumpDecel 2.4s linear forwards;
+}
+
+.animate-dino-run-brisk {
+  animation: dinoRunBob 0.22s steps(2, end) infinite;
+}
+
+.animate-dino-leg-a-brisk {
+  animation: dinoLegStepA 0.22s steps(1, end) infinite;
+}
+
+.animate-dino-leg-b-brisk {
+  animation: dinoLegStepB 0.22s steps(1, end) infinite;
+}
+
+.animate-dino-run-slow {
+  animation: dinoRunBob 0.34s steps(2, end) infinite;
+}
+
+.animate-dino-leg-a-slow {
+  animation: dinoLegStepA 0.34s steps(1, end) infinite;
+}
+
+.animate-dino-leg-b-slow {
+  animation: dinoLegStepB 0.34s steps(1, end) infinite;
+}
+
+.animate-boot-star-a {
+  animation: bootStarTwinkle 1.3s ease-in-out infinite;
+}
+
+.animate-boot-star-b {
+  animation: bootStarTwinkle 1.7s ease-in-out 0.4s infinite;
+}
+
+.animate-boot-cloud {
+  animation: bootCloudDrift 2.4s ease-out forwards;
+}
+
+@keyframes tabletPushSlideDown {
+  0% {
+    opacity: 0;
+    transform: translateY(-115%) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-tablet-push-in {
+  animation: tabletPushSlideDown 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes gameoverBlink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.12;
+  }
+}
+
+@keyframes gameoverFadeOut {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes dinoReviveBlink {
+  0%, 24%, 49%, 74% {
+    opacity: 0.18;
+  }
+  12%, 37%, 62%, 88%, 100% {
+    opacity: 1;
+  }
+}
+
+.animate-gameover-blink {
+  animation: gameoverBlink 0.36s steps(2, end) infinite;
+}
+
+.animate-gameover-fadeout {
+  animation: gameoverFadeOut 0.48s ease-out forwards;
+}
+
+.animate-dino-revive-blink {
+  animation: dinoReviveBlink 0.9s steps(1, end) infinite;
+}
+
+@keyframes ticketStubTear {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  28% {
+    opacity: 0.98;
+    transform: translate3d(2px, 5px, 0) rotate(4.2deg);
+  }
+  68% {
+    opacity: 0.65;
+    transform: translate3d(8px, 18px, 0) rotate(10deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(14px, 30px, 0) rotate(14deg);
+  }
+}
+
+.animate-ticket-stub-tear {
+  transform-origin: top left;
+  animation: ticketStubTear 0.68s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dino-run,
+  .animate-dino-run-fast,
+  .animate-dino-run-brisk,
+  .animate-dino-run-slow,
+  .animate-dino-leg-a,
+  .animate-dino-leg-b,
+  .animate-dino-leg-a-fast,
+  .animate-dino-leg-b-fast,
+  .animate-dino-leg-a-brisk,
+  .animate-dino-leg-b-brisk,
+  .animate-dino-leg-a-slow,
+  .animate-dino-leg-b-slow,
+  .animate-ground-scroll,
+  .animate-ground-scroll-fast,
+  .animate-boot-ground-decel,
+  .animate-boot-dino-jump-decel,
+  .animate-dino-jump,
+  .animate-signal-wave,
+  .animate-live-dot,
+  .animate-boot-brand-slow,
+  .animate-boot-backdrop-dissolve,
+  .animate-boot-dino-dissolve,
+  .animate-boot-star-a,
+  .animate-boot-star-b,
+  .animate-boot-cloud,
+  .animate-tablet-push-in,
+  .animate-gameover-blink,
+  .animate-gameover-fadeout,
+  .animate-dino-revive-blink,
+  .animate-ticket-stub-tear {
+    animation: none;
+  }
+}
+
+.ticket-body-mask {
+  -webkit-mask-image:
+    radial-gradient(circle 4px at 0 0, transparent 3.5px, #000 4px),
+    radial-gradient(circle 4px at 0 100%, transparent 3.5px, #000 4px),
+    radial-gradient(circle 5.5px at 100% 0, transparent 5px, #000 5.5px),
+    radial-gradient(circle 5.5px at 100% 100%, transparent 5px, #000 5.5px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle 4px at 0 0, transparent 3.5px, #000 4px),
+    radial-gradient(circle 4px at 0 100%, transparent 3.5px, #000 4px),
+    radial-gradient(circle 5.5px at 100% 0, transparent 5px, #000 5.5px),
+    radial-gradient(circle 5.5px at 100% 100%, transparent 5px, #000 5.5px);
+  mask-composite: intersect;
+}
+
+.ticket-body-mask-compact {
+  -webkit-mask-image:
+    radial-gradient(circle 3.5px at 0 0, transparent 3px, #000 3.5px),
+    radial-gradient(circle 3.5px at 0 100%, transparent 3px, #000 3.5px),
+    radial-gradient(circle 5px at 100% 0, transparent 4.5px, #000 5px),
+    radial-gradient(circle 5px at 100% 100%, transparent 4.5px, #000 5px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle 3.5px at 0 0, transparent 3px, #000 3.5px),
+    radial-gradient(circle 3.5px at 0 100%, transparent 3px, #000 3.5px),
+    radial-gradient(circle 5px at 100% 0, transparent 4.5px, #000 5px),
+    radial-gradient(circle 5px at 100% 100%, transparent 4.5px, #000 5px);
+  mask-composite: intersect;
+}
+
+.ticket-stub-piece-mask {
+  -webkit-mask-image:
+    radial-gradient(circle 5.5px at 0 0, transparent 5px, #000 5.5px),
+    radial-gradient(circle 5.5px at 0 100%, transparent 5px, #000 5.5px),
+    radial-gradient(circle 4px at 100% 0, transparent 3.5px, #000 4px),
+    radial-gradient(circle 4px at 100% 100%, transparent 3.5px, #000 4px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle 5.5px at 0 0, transparent 5px, #000 5.5px),
+    radial-gradient(circle 5.5px at 0 100%, transparent 5px, #000 5.5px),
+    radial-gradient(circle 4px at 100% 0, transparent 3.5px, #000 4px),
+    radial-gradient(circle 4px at 100% 100%, transparent 3.5px, #000 4px);
+  mask-composite: intersect;
+}
+
+.ticket-stub-piece-mask-compact {
+  -webkit-mask-image:
+    radial-gradient(circle 5px at 0 0, transparent 4.5px, #000 5px),
+    radial-gradient(circle 5px at 0 100%, transparent 4.5px, #000 5px),
+    radial-gradient(circle 3.5px at 100% 0, transparent 3px, #000 3.5px),
+    radial-gradient(circle 3.5px at 100% 100%, transparent 3px, #000 3.5px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle 5px at 0 0, transparent 4.5px, #000 5px),
+    radial-gradient(circle 5px at 0 100%, transparent 4.5px, #000 5px),
+    radial-gradient(circle 3.5px at 100% 0, transparent 3px, #000 3.5px),
+    radial-gradient(circle 3.5px at 100% 100%, transparent 3px, #000 3.5px);
+  mask-composite: intersect;
+}
+
+.notice-ticket-mask {
+  -webkit-mask-image:
+    radial-gradient(circle 6px at 0 40px, transparent 5.5px, #000 6px),
+    radial-gradient(circle 6px at 100% 40px, transparent 5.5px, #000 6px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle 6px at 0 40px, transparent 5.5px, #000 6px),
+    radial-gradient(circle 6px at 100% 40px, transparent 5.5px, #000 6px);
+  mask-composite: intersect;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

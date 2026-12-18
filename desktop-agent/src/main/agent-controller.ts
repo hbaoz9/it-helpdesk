@@ -518,9 +518,7 @@ export class AgentController {
       api.listSessions('IN_PROGRESS'),
     ]);
     const deviceId = this.selectedDeviceId;
-    const nextPending = deviceId
-      ? requested.filter((session) => session.deviceId === deviceId)
-      : [];
+    const nextPending = requested;
     const nextActive =
       deviceId === null
         ? null
@@ -533,7 +531,7 @@ export class AgentController {
       (!nextActive || previous.id !== nextActive.id)
     ) {
       await this.stopAfterBackendLoss(
-        'Phiên trước không còn hoạt động trên máy chủ.',
+        'Phiên hỗ trợ đã kết thúc.',
         previous,
         false,
       );
@@ -702,8 +700,20 @@ export class AgentController {
   private async resetLocalState(): Promise<void> {
     this.inventory.discard();
     this.clearPollTimer();
+    const hadActiveLive = Boolean(
+      this.activeSession || this.localScreenSharing || this.localRemoteControl,
+    );
     try {
-      await this.lockLocally('Agent đang đổi tài khoản.');
+      if (hadActiveLive) {
+        await this.lockLocally('Phiên hỗ trợ trước đã kết thúc khi đổi tài khoản.');
+      } else {
+        this.localScreenSharing = false;
+        this.capturePrepared = false;
+        this.capturePreparedAt = 0;
+        this.displayTarget = null;
+        this.localRemoteControl = false;
+        await this.inputExecutor.lockAndRelease();
+      }
     } catch (error) {
       this.error = this.errorMessage(error);
     }

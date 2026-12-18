@@ -276,8 +276,9 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow = new BrowserWindow({
       width: 1024,
       height: 760,
-      minWidth: 760,
+      minWidth: 860,
       minHeight: 600,
+      autoHideMenuBar: true,
       title: 'SmartDesk Remote Agent',
       backgroundColor: '#f3f6fb',
       webPreferences: {
@@ -296,6 +297,17 @@ if (!app.requestSingleInstanceLock()) {
     void mainWindow.loadFile(
       path.join(app.getAppPath(), 'dist', 'renderer', 'index.html'),
     );
+    mainWindow.setMenuBarVisibility(false);
+    mainWindow.on('close', (event) => {
+      if (quitting || !controller) return;
+      const snap = controller.getSnapshot();
+      const hasActive = Boolean(
+        snap.activeSession || snap.localScreenSharing || snap.localRemoteControl,
+      );
+      if (!hasActive) return;
+      event.preventDefault();
+      mainWindow?.webContents.send('agent:close-requested');
+    });
     mainWindow.on('closed', () => {
       controller?.discardInventory();
       mainWindow = null;
@@ -336,6 +348,25 @@ if (!app.requestSingleInstanceLock()) {
       { useSystemPicker: false },
     );
 
+    ipcMain.handle('agent:confirm-close', async () => {
+      quitting = true;
+      if (controller) {
+        try {
+          const snap = controller.getSnapshot();
+          if (snap.activeSession) {
+            await controller.cancelSession();
+          }
+        } catch {
+          // Continue to shutdown and logout
+        }
+        try {
+          await controller.shutdown();
+        } catch {
+          // Proceed to quit after cleanup attempt
+        }
+      }
+      app.quit();
+    });
     registerIpcHandlers();
     controller = new AgentController(
       agentSession,
