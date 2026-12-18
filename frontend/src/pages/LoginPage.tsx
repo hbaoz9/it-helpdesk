@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeftOutlined, ArrowRightOutlined, LockOutlined, MailOutlined } from '@ant-design/icons';
-import { Alert, Button, Checkbox, Form, Input, Typography } from 'antd';
-import { Link, useNavigate } from 'react-router-dom';
+import { Alert, Button, Checkbox, Form, Input, Result, Typography } from 'antd';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { homePath } from '../app/workspaces';
 import { ApiError } from '../shared/api/client';
 import { useAuth } from '../shared/auth/useAuth';
+import { reportAssetId, reportTicketPath } from '../features/assets/quickReport';
 import './LoginPage.css';
 
 interface LoginValues {
@@ -15,27 +16,36 @@ interface LoginValues {
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { search } = useLocation();
+  const assetId = reportAssetId(search);
   const { user, loading, login, loadError } = useAuth();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
 
   useEffect(() => {
-    if (!loading && user) navigate(homePath(user.roles), { replace: true });
-  }, [loading, user, navigate]);
+    if (loading || !user) return;
+    if (!assetId) navigate(homePath(user.roles), { replace: true });
+    else if (user.roles.includes('REQUESTER')) navigate(reportTicketPath(assetId), { replace: true });
+  }, [loading, user, navigate, assetId]);
 
   const submit = async ({ email, password, remember }: LoginValues) => {
     setSubmitting(true);
     setError(null);
     try {
-      const signedIn = await login(email, password, remember);
-      navigate(homePath(signedIn.roles), { replace: true });
+      await login(email, password, remember);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Không thể kết nối máy chủ. Vui lòng thử lại.');
     } finally {
       setSubmitting(false);
     }
   };
+
+  if (assetId && user && !user.roles.includes('REQUESTER')) {
+    return <Result status="403" title="Không có quyền báo sự cố"
+      subTitle="Tài khoản này không có vai trò Người yêu cầu."
+      extra={<Button onClick={() => navigate(homePath(user.roles), { replace: true })}>Về workspace của tôi</Button>} />;
+  }
 
   return <div className="login-page">
     <div className="login-top"><Link to="/"><ArrowLeftOutlined /> Về trang chủ</Link></div>

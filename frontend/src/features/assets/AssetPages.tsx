@@ -66,6 +66,7 @@ import {
 } from '../../shared/api/assets';
 import { getAdminUsers as listAdminUsers } from '../../shared/api/admin';
 import AssetDeviceLinkPanel from './AssetDeviceLinkPanel';
+import AssetQrLabel from './AssetQrLabel';
 import { AssetHardwarePanel } from './HardwareSnapshot';
 import type {
   AdminUserRecord,
@@ -623,6 +624,7 @@ function AssetDetailDrawer({ assetId, open, onClose, isAdmin, onEdit, onChanged 
         <AssetStatusTag asset={asset} />
         <Typography.Text code>{asset.code}</Typography.Text>
         {isAdmin && <Button icon={<EditOutlined />} onClick={() => onEdit(asset)}>Chỉnh sửa</Button>}
+        {isAdmin && <AssetQrLabel key={asset.id} asset={asset} />}
         {isAdmin && <Dropdown trigger={['click']} menu={{
           items: Object.entries(statusLabels)
             .filter(([value]) => value !== asset.status && value !== 'ASSIGNED' && value !== 'UNDER_MAINTENANCE')

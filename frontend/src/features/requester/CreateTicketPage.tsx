@@ -10,6 +10,7 @@ import type {
 } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/useAuth';
 import { searchAssetsForTicket } from '../../shared/api/assets';
+import { reportAssetId } from '../assets/quickReport';
 import { ApiError } from '../../shared/api/client';
 import type { RequesterAiOutletContext } from '../../shared/layout/AppShell';
 import { getTicketAiDraftChanges, type TicketAiDraft } from './ticketAiDraft';
@@ -77,11 +78,13 @@ export default function CreateTicketPage() {
   const [assetSearch, setAssetSearch] = useState('');
   const [assetLoading, setAssetLoading] = useState(true);
   const [assetError, setAssetError] = useState<string | null>(null);
-  const [prefilledAssetId] = useState(() => new URLSearchParams(location.search).get('assetId')?.toLowerCase());
+  const [prefilledAssetId] = useState(() => reportAssetId(location.search, 'assetId'));
   const [validatingAsset, setValidatingAsset] = useState(Boolean(prefilledAssetId));
   const [selectedAsset, setSelectedAsset] = useState<AssetTicketSearchRecord | null>(null);
   const [rejectedAssetId, setRejectedAssetId] = useState<string>();
-  const [assetLinkError, setAssetLinkError] = useState<string | null>(null);
+  const [assetLinkError, setAssetLinkError] = useState<string | null>(() =>
+    !prefilledAssetId && new URLSearchParams(location.search).has('assetId') ? assetUnavailableMessage : null,
+  );
   const assetSelectionChanged = useRef(false);
   const assetOptions = assets.filter((asset) => asset.id !== rejectedAssetId);
   if (selectedAsset && !assetOptions.some((asset) => asset.id === selectedAsset.id)) {
