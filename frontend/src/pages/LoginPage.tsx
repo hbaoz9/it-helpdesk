@@ -1,85 +1,208 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeftOutlined, ArrowRightOutlined, LockOutlined, MailOutlined } from '@ant-design/icons';
-import { Alert, Button, Checkbox, Form, Input, Result, Typography } from 'antd';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeftOutlined } from '@ant-design/icons';
+import { Button, Result } from 'antd';
+import { useReducedMotion } from 'motion/react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { homePath } from '../app/workspaces';
+import { InteractiveLaptop } from '../components/auth/InteractiveLaptop/InteractiveLaptop';
+import {
+  LoginForm,
+  type LoginValues,
+} from '../components/auth/LoginForm/LoginForm';
+import { loginDestination } from '../components/auth/loginDestination';
+import {
+  resolveLoginVisualState,
+  type ActiveLoginField,
+  type LoginAuthStatus,
+} from '../components/auth/loginVisualState';
 import { ApiError } from '../shared/api/client';
 import { useAuth } from '../shared/auth/useAuth';
 import BrandMark from '../shared/layout/BrandMark';
-import { reportAssetId, reportTicketPath } from '../features/assets/quickReport';
 import './LoginPage.css';
-
-interface LoginValues {
-  email: string;
-  password: string;
-  remember: boolean;
-}
 
 export default function LoginPage() {
   const navigate = useNavigate();
   const { search } = useLocation();
-  const assetId = reportAssetId(search);
+  const prefersReducedMotion = useReducedMotion();
   const { user, loading, login, loadError } = useAuth();
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showHelp, setShowHelp] = useState(false);
+  const [authStatus, setAuthStatus] = useState<LoginAuthStatus>('idle');
+  const [activeField, setActiveField] = useState<ActiveLoginField>(null);
+  const [isEmailTyping, setIsEmailTyping] = useState(false);
+  const [hasEmailValue, setHasEmailValue] = useState(false);
+  const [typingPulse, setTypingPulse] = useState(0);
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [returnedFromPeekToSecurity, setReturnedFromPeekToSecurity] =
+    useState(false);
+  const [hasUserInteracted, setHasUserInteracted] = useState(false);
+
+  const isSubmittingLoginRef = useRef(false);
+  const destination = user ? loginDestination(user.roles, search) : null;
 
   useEffect(() => {
-    if (loading || !user) return;
-    if (!assetId) navigate(homePath(user.roles), { replace: true });
-    else if (user.roles.includes('REQUESTER')) navigate(reportTicketPath(assetId), { replace: true });
-  }, [loading, user, navigate, assetId]);
+    if (loading || !destination) return;
+    if (isSubmittingLoginRef.current && authStatus !== 'success') return;
+
+    const goToDestination = () => navigate(destination, { replace: true });
+    if (authStatus !== 'success' || prefersReducedMotion) {
+      goToDestination();
+      return;
+    }
+
+    const timer = window.setTimeout(goToDestination, 420);
+    return () => window.clearTimeout(timer);
+  }, [authStatus, destination, loading, navigate, prefersReducedMotion]);
+
+  const clearTransientErrorState = useCallback(() => {
+    setHasUserInteracted(true);
+    setAuthStatus((prev) => (prev === 'error' ? 'idle' : prev));
+  }, []);
+
+  const handleEmailFocus = useCallback(() => {
+    clearTransientErrorState();
+    setActiveField('email');
+    setIsEmailTyping(false);
+    setReturnedFromPeekToSecurity(false);
+  }, [clearTransientErrorState]);
+
+  const handleEmailBlur = useCallback(() => {
+    setActiveField((prev) => (prev === 'email' ? null : prev));
+    setIsEmailTyping(false);
+  }, []);
+
+  const handleEmailChange = useCallback(
+    (hasValue: boolean) => {
+      clearTransientErrorState();
+      setActiveField('email');
+      setHasEmailValue(hasValue);
+      setIsEmailTyping(hasValue);
+      setTypingPulse((prev) => (prev + 1) % 1000);
+    },
+    [clearTransientErrorState],
+  );
+
+  const handlePasswordFocus = useCallback(() => {
+    clearTransientErrorState();
+    setActiveField('password');
+    setIsEmailTyping(false);
+  }, [clearTransientErrorState]);
+
+  const handlePasswordBlur = useCallback(() => {
+    setActiveField((prev) => (prev === 'password' ? null : prev));
+    setReturnedFromPeekToSecurity(false);
+  }, []);
+
+  const handlePasswordChange = useCallback(() => {
+    clearTransientErrorState();
+    setActiveField('password');
+  }, [clearTransientErrorState]);
+
+  const handlePasswordVisibilityChange = useCallback(
+    (visible: boolean) => {
+      clearTransientErrorState();
+      setPasswordVisible(visible);
+      setReturnedFromPeekToSecurity(!visible);
+    },
+    [clearTransientErrorState],
+  );
 
   const submit = async ({ email, password, remember }: LoginValues) => {
+    if (isSubmittingLoginRef.current) return;
+    isSubmittingLoginRef.current = true;
     setSubmitting(true);
     setError(null);
+    setAuthStatus('submitting');
+
     try {
       await login(email, password, remember);
+      setAuthStatus('success');
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Không thể kết nối máy chủ. Vui lòng thử lại.');
-    } finally {
+      isSubmittingLoginRef.current = false;
+      setAuthStatus('error');
+      setError(
+        cause instanceof ApiError
+          ? cause.message
+          : 'Không thể kết nối máy chủ. Vui lòng thử lại.',
+      );
       setSubmitting(false);
     }
   };
 
-  if (assetId && user && !user.roles.includes('REQUESTER')) {
+  const visualState = resolveLoginVisualState({
+    authStatus,
+    activeField,
+    isEmailTyping,
+    hasEmailValue,
+    passwordVisible,
+    returnedFromPeekToSecurity,
+    hasInitialLoadError: Boolean(loadError),
+    hasUserInteracted,
+  });
+
+  if (user && destination === null) {
     return <Result status="403" title="Không có quyền báo sự cố"
       subTitle="Tài khoản này không có vai trò Người yêu cầu."
       extra={<Button onClick={() => navigate(homePath(user.roles), { replace: true })}>Về workspace của tôi</Button>} />;
   }
 
-  return <div className="login-page">
-    <div className="login-top"><Link to="/"><ArrowLeftOutlined /> Về trang chủ</Link></div>
-    <div className="login-panel">
-      <section className="login-story" aria-label="Giới thiệu SmartDesk">
-        <div className="login-brand"><BrandMark className="login-brand-mark" size={42} /><span><strong>SmartDesk</strong><small>INTELLIGENT IT SUPPORT</small></span></div>
-        <div className="login-story-copy">
-          <h1>Luôn có người hỗ trợ khi bạn cần.</h1>
-          <p>Hỏi AI, gửi sự cố, theo dõi tiến độ — một điểm đến cho nhu cầu hỗ trợ IT nội bộ.</p>
-        </div>
-        <span className="login-story-caption">AN TOÀN · TẬP TRUNG · MINH BẠCH</span>
-      </section>
-      <section className="login-form-panel">
-        <div className="login-form-wrap">
-          <span className="login-eyebrow">ĐĂNG NHẬP</span>
-          <Typography.Title level={2}>Chào mừng quay lại</Typography.Title>
-          <p className="login-description">Sử dụng tài khoản do doanh nghiệp cấp để truy cập hệ thống.</p>
-          {loadError && <Alert type="warning" showIcon message="Không thể kiểm tra phiên đăng nhập" description={loadError} className="login-alert" />}
-          {error && <Alert type="error" showIcon message={error} className="login-alert" />}
-          <Form<LoginValues> layout="vertical" onFinish={submit} initialValues={{ remember: false }} requiredMark={false}>
-            <Form.Item label="Email công việc" name="email" rules={[{ required: true, message: 'Vui lòng nhập email.' }, { type: 'email', message: 'Email không hợp lệ.' }]}>
-              <Input size="large" prefix={<MailOutlined />} autoComplete="username" placeholder="ten@doanhnghiep.vn" />
-            </Form.Item>
-            <Form.Item label="Mật khẩu" name="password" rules={[{ required: true, message: 'Vui lòng nhập mật khẩu.' }]}>
-              <Input.Password size="large" prefix={<LockOutlined />} autoComplete="current-password" placeholder="Nhập mật khẩu" />
-            </Form.Item>
-            <div className="login-options"><Form.Item name="remember" valuePropName="checked" noStyle><Checkbox>Ghi nhớ đăng nhập</Checkbox></Form.Item><Button type="link" onClick={() => setShowHelp((value) => !value)}>Quên mật khẩu?</Button></div>
-            {showHelp && <Alert type="info" showIcon message="Liên hệ Administrator của doanh nghiệp để được hỗ trợ khôi phục mật khẩu." className="login-alert" />}
-            <Button type="primary" htmlType="submit" size="large" block loading={submitting}>Đăng nhập <ArrowRightOutlined /></Button>
-          </Form>
-          <p className="login-account-note">Chưa có tài khoản? Liên hệ Administrator để được cấp quyền.</p>
-        </div>
-      </section>
+  return (
+    <div className="login-page">
+      <div className="login-top">
+        <Link to="/" className="login-back-link">
+          <ArrowLeftOutlined />
+          <span>Về trang chủ</span>
+        </Link>
+      </div>
+
+      <main className="login-panel">
+        {/* LEFT PANEL (52%) — Branding, Interactive 3D Laptop & Concise Value Copy */}
+        <section className="login-story" aria-label="Giới thiệu SmartDesk">
+          <div className="login-brand">
+            <span className="login-brand-logo-wrap" aria-hidden="true">
+              <BrandMark size={38} className="login-brand-logo-img" />
+            </span>
+            <span className="login-brand-text">
+              <strong>SmartDesk</strong>
+              <small>INTELLIGENT IT SUPPORT</small>
+            </span>
+          </div>
+
+          <div className="login-laptop-stage">
+            <InteractiveLaptop
+              visualState={visualState}
+              typingPulse={typingPulse}
+            />
+          </div>
+
+          <div className="login-story-copy">
+            <h1>Luôn có người hỗ trợ khi bạn cần.</h1>
+            <p>
+              Hỗ trợ IT thông minh, kết nối nhân viên và đội ngũ kỹ thuật trên
+              một nền tảng thống nhất.
+            </p>
+          </div>
+        </section>
+
+        {/* RIGHT PANEL (48%) — Enterprise Authentication Form */}
+        <section className="login-form-panel" aria-label="Biểu mẫu đăng nhập">
+          <LoginForm
+            submitting={submitting}
+            error={error}
+            loadError={loadError}
+            passwordVisible={passwordVisible}
+            onSubmit={submit}
+            onEmailFocus={handleEmailFocus}
+            onEmailBlur={handleEmailBlur}
+            onEmailChange={handleEmailChange}
+            onPasswordFocus={handlePasswordFocus}
+            onPasswordBlur={handlePasswordBlur}
+            onPasswordChange={handlePasswordChange}
+            onPasswordVisibilityChange={handlePasswordVisibilityChange}
+          />
+        </section>
+      </main>
     </div>
-  </div>;
+  );
 }
