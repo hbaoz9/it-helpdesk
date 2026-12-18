@@ -1,0 +1,137 @@
+.asset-overview {
+  container: asset-overview / inline-size;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ao-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.ao-zero-categories summary:focus-visible {
+  outline: 2px solid var(--sd-brand);
+  outline-offset: 2px;
+}
+
+.ao-kpis, .ao-breakdown {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.ao-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ao-kpi-primary.ant-card { background: var(--sd-brand-tint); border-color: var(--sd-brand); }
+.ao-kpis .ant-statistic-content { font-weight: 650; font-variant-numeric: tabular-nums; }
+.ao-breakdown { align-items: start; grid-template-columns: minmax(0, 1fr); }
+.asset-overview .ant-card { min-width: 0; }
+
+.asset-overview .ant-card-head h2 {
+  margin: 0;
+  white-space: normal;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.asset-overview ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ao-attention {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+}
+
+.ao-attention li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--sd-border);
+  border-radius: var(--sd-control-radius, 6px);
+}
+
+.ao-attention .ant-tag { margin-inline-end: 0; }
+.ao-count { font-variant-numeric: tabular-nums; text-align: end; }
+.ao-muted { color: var(--sd-secondary); }
+.ao-status-total { margin: 0 0 8px; color: var(--sd-secondary); }
+.ao-status-total strong { color: var(--sd-text); font-size: 18px; }
+
+.ao-status-bar, .ao-category-track {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--ao-chart-track);
+}
+
+.ao-status-bar > span { flex-basis: 0; }
+.asset-overview .ao-status-legend { margin-top: 12px; }
+.ao-status-legend {
+  display: grid;
+  gap: 8px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+}
+
+.ao-status-legend li {
+  display: grid;
+  align-items: baseline;
+  gap: 6px;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  overflow-wrap: anywhere;
+}
+
+.ao-status-dot { width: 8px; height: 8px; border-radius: 50%; }
+.ao-category-list { display: grid; gap: 10px; }
+.ao-category-list li {
+  display: grid;
+  gap: 3px 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  overflow-wrap: anywhere;
+}
+.ao-category-track { grid-column: 1 / -1; height: 5px; }
+.ao-category-track > span { background: var(--ao-chart-fill); border-radius: inherit; }
+
+.ao-zero-categories { margin-top: 12px; border-top: 1px solid var(--sd-border); }
+.ao-zero-categories summary { padding-block: 8px 2px; color: var(--sd-secondary); cursor: pointer; }
+.ao-zero-categories[open] summary { margin-bottom: 8px; }
+
+.ao-warranty-summary, .ao-loading-label { margin: 0 0 8px; }
+.ao-warranty-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 6px 12px;
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+}
+.ao-warranty-list li + li { border-top: 1px solid var(--sd-border); }
+.ao-warranty-identity, .ao-warranty-date { display: grid; min-width: 0; gap: 2px; }
+.ao-warranty-identity { flex: 1 0 min(100%, 200px); }
+.ao-warranty-date time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ao-warranty-list .ao-muted { font-size: 12px; }
+.asset-overview .ant-alert-content { min-width: 0; overflow-wrap: anywhere; }
+
+@container asset-overview (min-width: 640px) {
+  .ao-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@container asset-overview (min-width: 720px) {
+  .ao-breakdown {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "status warranty" "category warranty";
+  }
+  .ao-status-card { grid-area: status; }
+  .ao-category-card { grid-area: category; }
+  .ao-warranty-card { grid-area: warranty; }
+}

@@ -11,16 +11,13 @@ import {
   Descriptions,
   Drawer,
   Dropdown,
-  Empty,
   Form,
   Grid,
   Input,
   Modal,
-  Progress,
   Row,
   Select,
   Space,
-  Statistic,
   Tabs,
   Tag,
   Typography,
@@ -51,7 +48,6 @@ import {
   getAsset,
   getAssetAssignments,
   getAssetCategories,
-  getAssetDashboard,
   getAssetHistory,
   getAssetMaintenance,
   getAssetTickets,
@@ -62,11 +58,11 @@ import {
   updateAssetCategory,
   updateAssetMaintenance,
   updateAssetStatus,
-import { assetDeviceActionLabels, isAssetDeviceAction } from './assetDeviceActivity';
 } from '../../shared/api/assets';
 import { getAdminUsers as listAdminUsers } from '../../shared/api/admin';
 import AssetDeviceLinkPanel from './AssetDeviceLinkPanel';
 import AssetQrLabel from './AssetQrLabel';
+import { assetDeviceActionLabels, isAssetDeviceAction } from './assetDeviceActivity';
 import { RECENT_INCIDENT_WARNING_THRESHOLD } from './hardwareAttention';
 import { AssetHardwarePanel } from './HardwareSnapshot';
 import type {
@@ -74,7 +70,6 @@ import type {
   AssetAssignmentRecord,
   AssetCategoryRecord,
   AssetCondition,
-  AssetDashboardSummary,
   AssetHistoryRecord,
   AssetListResult,
   AssetMaintenanceRecord,
@@ -164,12 +159,12 @@ const maintenanceStatusTransitions: Record<MaintenanceStatus, MaintenanceStatus[
 };
 const maintenanceTypeLabels: Record<AssetMaintenanceType, string> = {
   REPAIR: 'Sửa chữa',
-  ...assetDeviceActionLabels,
   MAINTENANCE: 'Bảo trì',
   UPGRADE: 'Nâng cấp',
   INSPECTION: 'Kiểm tra',
 };
 const historyActionLabels: Record<string, string> = {
+  ...assetDeviceActionLabels,
   CREATED: 'Tạo tài sản',
   UPDATED: 'Cập nhật',
   STATUS_CHANGED: 'Đổi trạng thái',
@@ -249,14 +244,14 @@ interface HistoryActivityDisplay {
   summary: string;
   before?: string;
   after?: string;
-  if (isAssetDeviceAction(record.type)) {
-    return { summary: assetDeviceActionLabels[record.type], changedFields: [] };
-  }
   changedFields: string[];
   legacyText?: string;
 }
 
 function formatHistoryActivity(record: AssetHistoryRecord): HistoryActivityDisplay {
+  if (isAssetDeviceAction(record.type)) {
+    return { summary: assetDeviceActionLabels[record.type], changedFields: [] };
+  }
   const details = historyDetailsRecord(record.details);
   const fieldNames = Array.isArray(details?.changedFields)
     ? details.changedFields
@@ -336,75 +331,7 @@ function PageHeader({ title, subtitle, actions }: { title: string; subtitle: str
   </div>;
 }
 
-export function AssetDashboardPage() {
-  const [data, setData] = useState<AssetDashboardSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { setData(await getAssetDashboard()); setError(''); }
-    catch (e) { setError(errorText(e, 'Không tải được dashboard tài sản')); }
-    finally { setLoading(false); }
-  }, []);
-  useEffect(() => { void Promise.resolve().then(load); }, [load]);
-  const cards = data ? [
-    { label: 'Tổng tài sản', value: data.total },
-    { label: 'Khả dụng', value: data.byStatus.AVAILABLE ?? 0 },
-    { label: 'Đang sử dụng', value: data.byStatus.ASSIGNED ?? 0 },
-    { label: 'Đang bảo trì', value: data.byStatus.UNDER_MAINTENANCE ?? 0 },
-    { label: 'Tình trạng kém / hỏng', value: data.attention.poorCondition + data.attention.damagedCondition },
-    { label: 'Bảo trì quá hạn', value: data.attention.overdueMaintenance },
-    { label: 'Bảo hành sắp hết hạn', value: data.warranty.expiringWithin30Days },
-    { label: 'Đã hết bảo hành', value: data.warranty.expired },
-  ] : [];
-  const maxCategoryCount = Math.max(1, ...(data?.categoryCounts.map((item) => item.count) ?? []));
-  return <div className="iw-stack">
-    <PageHeader title="Tổng quan tài sản CNTT" subtitle="Số liệu hiện có từ hệ thống tài sản" actions={<Button icon={<ReloadOutlined />} onClick={() => void load()}>Làm mới</Button>} />
-    {error && <Alert type="error" showIcon message="Không tải được dữ liệu" description={error} action={<Button size="small" onClick={() => void load()}>Thử lại</Button>} />}
-    <Row gutter={[16, 16]}>{cards.map((item) => <Col xs={12} md={8} lg={6} key={item.label}><Card loading={loading}><Statistic title={item.label} value={item.value} /></Card></Col>)}</Row>
-    <Card title="Tài sản theo trạng thái" loading={loading}>
-      {data && Object.keys(data.byStatus).length === 0
-        ? <Empty description="Chưa có tài sản" />
-        : <Row gutter={[12, 12]}>{Object.entries(data?.byStatus ?? {}).map(([status, count]) => {
-          const known = status as AssetStatus;
-          return <Col xs={12} sm={8} md={6} key={status}><Card size="small">
-            <Space direction="vertical"><Tag color={statusColors[known]}>{statusLabels[known] ?? status}</Tag><Typography.Text strong>{count} tài sản</Typography.Text></Space>
-          </Card></Col>;
-        })}</Row>}
-    </Card>
-    <Row gutter={[16, 16]}>
-        <Col xs={24} lg={12}>
-          <Card title="Số lượng theo danh mục" loading={loading}>
-            {data?.categoryCounts.length ? data.categoryCounts.map((item) => <div key={item.id} style={{ marginBottom: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><Typography.Text>{item.name}</Typography.Text><Typography.Text type="secondary">{item.count}</Typography.Text></div>
-              <Progress percent={Math.round(item.count / maxCategoryCount * 100)} showInfo={false} />
-            </div>) : <Empty description="Chưa có danh mục tài sản" />}
-          </Card>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Card title="Tài sản sắp hết bảo hành (30 ngày)" loading={loading}>
-            {data?.warranty.items.length ? <DataTable
-              rowKey="id"
-              size="small"
-              pagination={false}
-              dataSource={data.warranty.items}
-              columns={[
-                { title: 'Mã tài sản', dataIndex: 'assetTag' },
-                { title: 'Tên tài sản', dataIndex: 'name' },
-                { title: 'Danh mục', render: (_, item) => item.category.name },
-                { title: 'Hết hạn', dataIndex: 'warrantyExpires', render: warrantyDateText },
-              ]}
-            /> : <Empty description="Không có tài sản sắp hết bảo hành" />}
-          </Card>
-        </Col>
-    </Row>
-    <Space wrap>
-      <Link to="../assets"><Button type="primary">Mở kho tài sản</Button></Link>
-      <Link to="../asset-maintenance"><Button>Bảo trì</Button></Link>
-      <Link to="../asset-history"><Button>Lịch sử</Button></Link>
-    </Space>
-  </div>;
-}
+export { default as AssetDashboardPage } from './AssetDashboardPage';
 
 export function MyAssignedAssetsPage() {
   const viewport = Grid.useBreakpoint();
@@ -457,13 +384,6 @@ export function MyAssignedAssetsPage() {
 type AssetFormValues = {
   code?: string;
   sharedReportable?: boolean;
-function AssetHistorySummary({ record, onOpen }: { record: AssetHistoryRecord; onOpen: () => void }) {
-  return <div className="asset-history-summary">
-    <span className="asset-history-preview">{formatHistoryActivity(record).summary}</span>
-    <Button type="link" size="small" onClick={onOpen}>Xem chi tiết</Button>
-  </div>;
-}
-
   name: string;
   categoryId: string;
   brand?: string;
@@ -535,6 +455,13 @@ function AssetEditor({ open, asset, categories, onCancel, onSave }: {
       <Button type="primary" htmlType="submit">Lưu tài sản</Button>
     </Form>
   </Modal>;
+}
+
+function AssetHistorySummary({ record, onOpen }: { record: AssetHistoryRecord; onOpen: () => void }) {
+  return <div className="asset-history-summary">
+    <span className="asset-history-preview">{formatHistoryActivity(record).summary}</span>
+    <Button type="link" size="small" onClick={onOpen}>Xem chi tiết</Button>
+  </div>;
 }
 
 function AssetHistoryDetailDrawer({ record, asset, onClose }: {
