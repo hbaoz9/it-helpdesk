@@ -12,6 +12,7 @@ import type {
   DesktopCaptureSource,
 } from '../shared/contracts';
 import { LoginView } from './components/LoginView';
+import { InventoryPanel } from './components/InventoryPanel';
 import type { DinoPose } from './components/PixelDino';
 import {
   ConnectingMonitorIcon,
@@ -620,7 +621,7 @@ export default function App() {
     id: device.id,
     name: device.osName ? `${device.label} • ${device.osName}` : device.label,
     deviceType: device.osName ?? device.label,
-    resolution: device.osName ?? 'Desktop',
+    resolution: device.osName ?? 'Chưa xác định',
     status: mapDeviceStatus(device),
   }));
   const currentUser = {
@@ -679,9 +680,9 @@ export default function App() {
       if (aExp !== bExp) return aExp - bExp;
       return Date.parse(a.requestedAt) - Date.parse(b.requestedAt);
     });
-  const tabletResolution = selectedDevice?.resolution ?? '1920 × 1080';
-  const tabletDeviceType = selectedDevice?.deviceType ?? 'Laptop';
-  const tabletDeviceStatus: DeviceTrustStatus = selectedDevice?.status ?? 'verified';
+  const tabletResolution = selectedDevice?.resolution ?? 'Chưa xác định';
+  const tabletDeviceType = selectedDevice?.deviceType ?? 'Chưa xác định';
+  const tabletDeviceStatus: DeviceTrustStatus = selectedDevice?.status ?? 'unverified';
 
   const isPortraitMobile = viewport.w < 640 && viewport.h > viewport.w;
   const isWideHeader = !isPortraitMobile && viewport.w >= 1280;
@@ -782,6 +783,10 @@ export default function App() {
         setTabletStage(1);
         setIsRemoteControlGranted(false);
         return;
+      }
+
+      if (!next.activeSession) {
+        setSelectedDeviceId(next.selectedDeviceId ?? 'all');
       }
 
       const pendingRejectId = pendingRejectRef.current?.ticketId ?? null;
@@ -1067,9 +1072,7 @@ export default function App() {
     if (bridge) {
       const next = await bridge.login(credentials);
       applyBridgeSnapshot(next);
-      if (!next.activeSession) {
-        setSelectedDeviceId('all');
-      }
+      if (!next.activeSession) setSelectedDeviceId(next.selectedDeviceId ?? 'all');
       return;
     }
 
@@ -2318,6 +2321,14 @@ export default function App() {
             />
           </section>
 
+          <InventoryPanel
+            bridge={bridge}
+            deviceId={selectedDevice?.id ?? null}
+            deviceLabel={selectedDevice?.name ?? null}
+            enabled={!isSessionActive && selectedDevice?.status === 'verified'}
+            onError={setAgentError}
+          />
+
           <div className="flex-1 min-h-0 flex flex-col">
             <div
               aria-hidden={!isSessionActionsVisible}
@@ -2902,6 +2913,14 @@ export default function App() {
                   </div>
                 </section>
               </div>
+
+              <InventoryPanel
+                bridge={bridge}
+                deviceId={selectedDevice?.id ?? null}
+                deviceLabel={selectedDevice?.name ?? null}
+                enabled={!isSessionActive && selectedDevice?.status === 'verified'}
+                onError={setAgentError}
+              />
 
               <section
                 data-testid="section-ticket-queue"

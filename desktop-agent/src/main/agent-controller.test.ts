@@ -106,4 +106,73 @@ describe('AgentController login cleanup', () => {
       ),
     ).toBe(true);
   });
+
+  it('cancels an active Backend session before logout even when screen sharing was not started', async () => {
+    let cookieValue: string | null = null;
+    const cookieSession = {
+      cookies: {
+        get: vi.fn(async () =>
+          cookieValue ? [{ name: 'it_helpdesk_session', value: cookieValue }] : [],
+        ),
+        set: vi.fn(async (cookie: { value: string }) => {
+          cookieValue = cookie.value;
+        }),
+        remove: vi.fn(async () => {
+          cookieValue = null;
+        }),
+      },
+    } as unknown as Session;
+    const device = {
+      id: 'device-1',
+      label: 'Laptop 01',
+      osName: 'Windows 11 Pro',
+      verificationStatus: 'VERIFIED',
+      active: true,
+    } as const;
+    const session = {
+      id: 'session-1',
+      ticketId: 'ticket-1',
+      ticketCode: 'SD-001',
+      ticketTitle: 'Không thể đăng nhập',
+      deviceId: device.id,
+      deviceLabel: device.label,
+      deviceOsName: device.osName,
+      status: 'IN_PROGRESS',
+      requestNote: null,
+      requestedAt: new Date().toISOString(),
+      approvalExpiresAt: null,
+      requester: { id: user.id, fullName: user.fullName },
+      technician: { id: 'tech-1', fullName: 'Technician' },
+    } as const;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+      const url = new URL(getInputUrl(input));
+      if (url.pathname.endsWith('/auth/login')) {
+        return new Response(JSON.stringify({ user }), { headers: { 'set-cookie': 'it_helpdesk_session=session-token' } });
+      }
+      if (url.pathname.endsWith('/auth/me')) return new Response(JSON.stringify({ user }));
+      if (url.pathname.endsWith('/remote-support/devices/my')) return new Response(JSON.stringify({ devices: [device] }));
+      if (url.pathname.endsWith('/remote-support/sessions') && url.searchParams.get('status') === 'IN_PROGRESS') {
+        return new Response(JSON.stringify({ sessions: [session] }));
+      }
+      if (url.pathname.endsWith('/remote-support/sessions/session-1/cancel')) {
+        return new Response(JSON.stringify({ session: { ...session, status: 'CANCELLED' } }));
+      }
+      return new Response(JSON.stringify({ success: true }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const controller = new AgentController(
+      cookieSession,
+      new RemoteInputExecutor(new NoOpInputPort()),
+      () => {},
+      () => {},
+    );
+    await controller.login({ apiBaseUrl: 'http://localhost:3000/api/v1', email: user.email, password: 'password' });
+    await controller.refresh();
+    await controller.logout();
+
+    const cancelCall = fetchMock.mock.calls.find(([input]) => getInputUrl(input).endsWith('/remote-support/sessions/session-1/cancel'));
+    expect(cancelCall).toBeDefined();
+    expect(JSON.parse(String(cancelCall?.[1]?.body))).toMatchObject({ reason: 'Requester logged out of SmartDesk Remote Agent' });
+  });
 });

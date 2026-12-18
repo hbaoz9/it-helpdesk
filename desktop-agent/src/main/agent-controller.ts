@@ -153,6 +153,22 @@ export class AgentController {
       }
     }
 
+    if (api && this.activeSession) {
+      try {
+        await api.cancelSession(
+          this.activeSession.id,
+          'Requester logged out of SmartDesk Remote Agent',
+        );
+      } catch (error) {
+        cleanupError = cleanupError
+          ? new AggregateError(
+              [cleanupError, error],
+              'Không thể kết thúc phiên trước khi đăng xuất.',
+            )
+          : error;
+      }
+    }
+
     this.clearPollTimer();
     this.api = null;
     this.user = null;
@@ -199,8 +215,21 @@ export class AgentController {
     }
 
     const api = this.api;
+    const session = this.activeSession;
+    if (api && session) {
+      try {
+        await api.cancelSession(
+          session.id,
+          'Requester closed SmartDesk Remote Agent',
+        );
+      } catch (error) {
+        this.error = this.errorMessage(error);
+      }
+    }
     this.clearPollTimer();
     this.api = null;
+    this.activeSession = null;
+    this.liveState = null;
     if (api) {
       try {
         await api.logout();
