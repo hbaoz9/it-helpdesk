@@ -70,6 +70,11 @@
   gap: 6px;
 }
 
+.adm-users-table.sd-data-table .ant-table-row .ant-tag {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
 .adm-policy-note {
   display: flex;
   align-items: flex-start;

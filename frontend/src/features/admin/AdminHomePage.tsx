@@ -717,6 +717,7 @@ export default function AdminHomePage() {
     {
       title: 'Tài khoản nội bộ',
       key: 'user',
+      width: 295,
       render: (_, record) => (
         <div className="adm-user-cell">
           <span className="adm-user-name">
@@ -734,6 +735,7 @@ export default function AdminHomePage() {
     {
       title: 'Vai trò (RBAC)',
       key: 'roles',
+      width: 180,
       render: (_, record) => (
         <div className="adm-role-tags">
           {record.roles.map((role) => (
@@ -747,7 +749,7 @@ export default function AdminHomePage() {
     {
       title: 'Trạng thái',
       key: 'active',
-      width: 170,
+      width: 135,
       render: (_, record) =>
         record.active ? (
           <Tag icon={<CheckCircleOutlined />} color="success">
@@ -763,7 +765,7 @@ export default function AdminHomePage() {
       title: 'Ngày cấp',
       dataIndex: 'createdAt',
       key: 'createdAt',
-      width: 165,
+      width: 135,
       render: (val: string) => (
         <span className="iw-muted">{formatDateTime(val)}</span>
       ),
@@ -771,7 +773,7 @@ export default function AdminHomePage() {
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 240,
+      width: 235,
       render: (_, record) => {
         const isSelf = record.id === currentUser?.id;
         return (
@@ -1101,7 +1103,10 @@ export default function AdminHomePage() {
                   </div>
 
                   <DataTable<AdminUserRecord>
-                    scroll={{ x: 700 }}
+                    className="adm-users-table"
+                    compact={false}
+                    tableLayout="fixed"
+                    scroll={{ x: 980 }}
                     rowKey="id"
                     loading={usersLoading}
                     columns={userColumns}

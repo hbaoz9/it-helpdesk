@@ -49,6 +49,11 @@
 }
 
 .smartdesk-sidebar .ant-menu { border: 0; background: transparent; }
+.smartdesk-sidebar .smartdesk-admin-asset-group {
+  margin-block-start: var(--sd-space-2);
+  padding-block-start: var(--sd-space-1);
+  border-block-start: 1px solid var(--sd-border);
+}
 .smartdesk-sidebar .ant-menu .ant-menu-item {
   position: relative;
   display: flex;
@@ -182,6 +187,7 @@
 .smartdesk-header-logo,
 .smartdesk-header-left > .ant-btn,
 .smartdesk-header-actions > .smartdesk-bell { flex: none; }
+.smartdesk-header-logo { display: flex; }
 .smartdesk-header .smartdesk-bell { width: 36px; height: 36px; }
 .smartdesk-header .ant-btn-icon { font-size: 16px; }
 .smartdesk-breadcrumb {

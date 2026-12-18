@@ -215,6 +215,7 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
                 {
                   type: 'group' as const,
                   label: 'QUẢN LÝ TÀI SẢN',
+                  className: workspace === 'admin' ? 'smartdesk-admin-asset-group' : undefined,
                   children: assetMenu.map(menuItem),
                 },
               ]
@@ -488,7 +489,11 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
               aria-expanded={!sidebarCollapsed}
               onClick={() => setCollapsedOverride(!sidebarCollapsed)}
             />
-            <BrandMark className="smartdesk-header-logo" size={26} />
+            {isMobile && (
+              <span className="smartdesk-header-logo" role="img" aria-label="SmartDesk">
+                <BrandMark size={26} />
+              </span>
+            )}
             <span className="smartdesk-breadcrumb">
               <span className="smartdesk-breadcrumb-prefix">{workspaces[workspace].label} / </span>
               <strong>{selected?.label ?? 'Chi tiết Ticket'}</strong>
