@@ -1,25 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import {
-  BarChartOutlined,
   BellOutlined,
   CheckOutlined,
-  DesktopOutlined,
   DownOutlined,
   ExportOutlined,
-  FileSearchOutlined,
-  FileTextOutlined,
-  HomeOutlined,
-  LaptopOutlined,
   LogoutOutlined,
   MenuOutlined,
-  PlusCircleOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SettingOutlined,
   SwapOutlined,
-  TeamOutlined,
-  UnorderedListOutlined,
 } from '@ant-design/icons';
 import {
   Alert,
@@ -57,41 +47,10 @@ import AIChatWidget from '../../features/ai/AIChatWidget';
 import type { TicketAiDraft } from '../../features/requester/ticketAiDraft';
 import GlobalQuickSearch from './GlobalQuickSearch';
 import BrandMark from './BrandMark';
+import { sidebarIcons } from './sidebarIcons';
 import { shellTokenStyle } from '../../app/designTokens';
 
 const { Sider, Header, Content } = Layout;
-const icons: Record<string, ReactNode> = {
-  '/requester': <HomeOutlined />,
-  '/requester/tickets': <FileTextOutlined />,
-  '/requester/tickets/new': <PlusCircleOutlined />,
-  '/requester/assets': <LaptopOutlined />,
-  '/technician': <HomeOutlined />,
-  '/technician/tickets': <UnorderedListOutlined />,
-  '/technician/assets/dashboard': <BarChartOutlined />,
-  '/technician/assets': <UnorderedListOutlined />,
-  '/technician/asset-maintenance': <SettingOutlined />,
-  '/technician/asset-history': <FileTextOutlined />,
-  '/supervisor': <HomeOutlined />,
-  '/supervisor/queue': <UnorderedListOutlined />,
-  '/supervisor/assignments': <TeamOutlined />,
-  '/supervisor/dashboard': <BarChartOutlined />,
-  '/supervisor/assets/dashboard': <BarChartOutlined />,
-  '/supervisor/assets': <UnorderedListOutlined />,
-  '/supervisor/assets/assignments': <TeamOutlined />,
-  '/supervisor/asset-maintenance': <SettingOutlined />,
-  '/supervisor/asset-history': <FileTextOutlined />,
-  '/admin': <TeamOutlined />,
-  '/admin/categories': <UnorderedListOutlined />,
-  '/admin/sla': <SettingOutlined />,
-  '/admin/devices': <DesktopOutlined />,
-  '/admin/audit': <FileSearchOutlined />,
-  '/admin/assets/dashboard': <BarChartOutlined />,
-  '/admin/assets': <UnorderedListOutlined />,
-  '/admin/assets/assignments': <TeamOutlined />,
-  '/admin/asset-maintenance': <SettingOutlined />,
-  '/admin/asset-history': <FileTextOutlined />,
-  '/admin/asset-categories': <SettingOutlined />,
-};
 
 const workspaceProfileLabels: Record<Workspace, string> = {
   requester: 'Requester',
@@ -224,9 +183,10 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   };
   const menuItem = (item: (typeof currentMenu)[number]) => {
     const badgeCount = getRequesterBadge(item.path);
+    const Icon = sidebarIcons[item.path];
     return {
       key: item.path,
-      icon: icons[item.path],
+      icon: <Icon />,
       title: item.label,
       label: (
         <Link
