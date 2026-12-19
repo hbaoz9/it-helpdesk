@@ -2,12 +2,17 @@ import type { ReactNode } from 'react';
 import illustration from '../../assets/welcome-banner-illustration.png';
 import './RoleWorkspace.css';
 
-export function RoleBanner({ title, description }: { title: string; description: string }) {
+export function RoleBanner({ title, description, action }: {
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
   return (
     <header className="role-banner">
       <div>
         <h1>{title}</h1>
         <p>{description}</p>
+        {action}
       </div>
       <img src={illustration} alt="" />
     </header>

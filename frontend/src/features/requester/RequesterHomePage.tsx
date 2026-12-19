@@ -19,7 +19,6 @@ import {
   ClockCircleOutlined,
   DesktopOutlined,
   EyeOutlined,
-  FileTextOutlined,
   HddOutlined,
   LaptopOutlined,
   MobileOutlined,
@@ -87,27 +86,6 @@ const ASSET_STATUS_FALLBACK: Record<AssetStatus, string> = {
   DISPOSED: 'Thanh lý',
   LOST: 'Báo mất',
 };
-
-const quickActions = [
-  {
-    title: 'Tạo yêu cầu',
-    path: '/requester/tickets/new',
-    icon: <PlusOutlined />,
-    className: 'requester-action-create',
-  },
-  {
-    title: 'Yêu cầu của tôi',
-    path: '/requester/tickets',
-    icon: <FileTextOutlined />,
-    className: 'requester-action-tickets',
-  },
-  {
-    title: 'Tài sản của tôi',
-    path: '/requester/assets',
-    icon: <LaptopOutlined />,
-    className: 'requester-action-assets',
-  },
-];
 
 function getDeviceIcon(asset: AssetRecord) {
   const hint = `${asset.category.name} ${asset.name}`.toLocaleLowerCase('vi-VN');
@@ -377,21 +355,20 @@ export default function RequesterHomePage() {
 
   return (
     <div className="requester-page requester-dashboard">
-      <RoleBanner title="Trung tâm hỗ trợ IT" description="Gửi yêu cầu và theo dõi tiến độ hỗ trợ của bạn." />
-
-      <section aria-label="Truy cập nhanh" className="requester-quick-grid">
-        {quickActions.map((action) => (
-          <Link key={action.path} to={action.path} className={`requester-quick-action ${action.className}`}>
-            <span className="requester-quick-action-icon" aria-hidden="true">
-              {action.icon}
-            </span>
-            <span className="requester-quick-action-copy">
-              <strong>{action.title}</strong>
-            </span>
-            <RightOutlined className="requester-quick-action-arrow" aria-hidden="true" />
-          </Link>
-        ))}
-      </section>
+      <RoleBanner
+        title="Trung tâm hỗ trợ IT"
+        description="Gửi yêu cầu và theo dõi tiến độ hỗ trợ của bạn."
+        action={(
+          <Button
+            type="primary"
+            className="requester-banner-action"
+            icon={<PlusOutlined aria-hidden="true" />}
+            onClick={() => navigate('/requester/tickets/new')}
+          >
+            Tạo yêu cầu
+          </Button>
+        )}
+      />
 
       <section aria-labelledby="requester-ticket-stats">
         <div className="requester-dashboard-section-heading">
