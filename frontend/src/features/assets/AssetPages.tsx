@@ -863,7 +863,7 @@ export function AssetAssignmentsPage() {
 
 export function AssetMaintenancePage() {
   const { user } = useAuth();
-  const canManage = user?.roles.some((role) => role === 'ADMIN' || role === 'TECHNICIAN') ?? false;
+  const canManage = user?.roles.includes('ADMIN') ?? false;
   const [records, setRecords] = useState<AssetMaintenanceRecord[]>([]);
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [loading, setLoading] = useState(true);

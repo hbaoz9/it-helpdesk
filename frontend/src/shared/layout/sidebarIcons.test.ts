@@ -16,10 +16,14 @@ describe('workspace sidebar icons', () => {
   it.each(['assets', 'assets/dashboard', 'asset-maintenance', 'asset-history'] as const)(
     'keeps %s consistent across asset management workspaces',
     (path) => {
-      expect(sidebarIcons[`/technician/${path}`]).toBe(sidebarIcons[`/supervisor/${path}`]);
       expect(sidebarIcons[`/admin/${path}`]).toBe(sidebarIcons[`/supervisor/${path}`]);
     },
   );
+
+  it('keeps Technician navigation focused on assigned work', () => {
+    expect(menu.filter((item) => item.workspace === 'technician').map((item) => item.path))
+      .toEqual(['/technician', '/technician/tickets']);
+  });
 
   it('uses the same icon for asset assignments in Supervisor and Admin', () => {
     expect(sidebarIcons['/supervisor/assets/assignments']).toBe(sidebarIcons['/admin/assets/assignments']);

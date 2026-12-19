@@ -224,9 +224,6 @@ export default function AssignedTicketsPage() {
           <h1>Công việc được giao</h1>
           <p>Chỉ hiển thị các Ticket thuộc trách nhiệm xử lý của bạn.</p>
         </div>
-        <button className="tech-primary-button" type="button" onClick={() => navigate(INTERNAL_PATHS.technician)}>
-          Quay về trang chủ
-        </button>
       </div>
 
       <div className="tech-filter-card">

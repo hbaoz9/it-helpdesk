@@ -49,10 +49,9 @@ export default function AppRouter() {
       <Route index element={<TechnicianHomePage />} />
       <Route path="tickets" element={<AssignedTicketsPage />} />
       <Route path="tickets/:id" element={<TicketDetailPage />} />
-      <Route path="assets/dashboard" element={<AssetDashboardPage />} />
-      <Route path="assets" element={<AssetInventoryPage />} />
-      <Route path="asset-maintenance" element={<AssetMaintenancePage />} />
-      <Route path="asset-history" element={<AssetHistoryPage />} />
+      <Route path="assets/*" element={<Navigate to="/technician/tickets" replace />} />
+      <Route path="asset-maintenance" element={<Navigate to="/technician/tickets" replace />} />
+      <Route path="asset-history" element={<Navigate to="/technician/tickets" replace />} />
     </Route>
     <Route path="/supervisor" element={<RequireRole roles={['SUPERVISOR']}><AppShell workspace="supervisor" /></RequireRole>}>
       <Route index element={<SupervisorHomePage />} />

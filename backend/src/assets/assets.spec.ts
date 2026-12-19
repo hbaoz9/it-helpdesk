@@ -99,7 +99,7 @@ describe('AssetsService', () => {
       limit: 10,
     });
 
-    await service.findAll({ ...requester, roles: ['TECHNICIAN'] }, query);
+    await service.findAll({ ...requester, roles: ['TECHNICIAN', 'SUPERVISOR'] }, query);
 
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -238,7 +238,7 @@ describe('AssetsService', () => {
     } as unknown as PrismaService);
 
     await expect(
-      service.findOne({ ...requester, roles: ['TECHNICIAN'] }, '10000000-0000-4000-8000-000000000002'),
+      service.findOne({ ...requester, roles: ['SUPERVISOR'] }, '10000000-0000-4000-8000-000000000002'),
     ).resolves.toEqual({ id: 'asset-id', warrantyExpires: null, warrantyAttention: null, recentIncidentCount: 3 });
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -479,10 +479,10 @@ describe('AssetsService', () => {
     expect(tx.assetAssignment.create).not.toHaveBeenCalled();
   });
 
-  it('allows technicians to create maintenance and rejects supervisor writes', async () => {
-    const technician: AuthenticatedUser = {
+  it('allows admins to create maintenance and rejects supervisor writes', async () => {
+    const admin: AuthenticatedUser = {
       ...requester,
-      roles: ['TECHNICIAN'],
+      roles: ['ADMIN'],
     };
     const supervisor: AuthenticatedUser = {
       ...requester,
@@ -518,7 +518,7 @@ describe('AssetsService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
 
     await service.createMaintenance(
-      technician,
+      admin,
       '10000000-0000-4000-8000-000000000002',
       createInput,
     );
@@ -538,7 +538,7 @@ describe('AssetsService', () => {
   });
 
   it('does not schedule maintenance when the locked asset has been retired', async () => {
-    const technician: AuthenticatedUser = { ...requester, roles: ['TECHNICIAN'] };
+    const admin: AuthenticatedUser = { ...requester, roles: ['TECHNICIAN', 'ADMIN'] };
     const assetId = '10000000-0000-4000-8000-000000000002';
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ status: 'RETIRED' }]),
@@ -548,15 +548,15 @@ describe('AssetsService', () => {
       $transaction: vi.fn(async (callback) => callback(tx)),
     } as unknown as PrismaService);
     await expect(service.createMaintenance(
-      technician, assetId, CreateMaintenanceDto.validate({ title: 'Repair' }),
+      admin, assetId, CreateMaintenanceDto.validate({ title: 'Repair' }),
     )).rejects.toThrow(ConflictException);
     expect(tx.assetMaintenance.create).not.toHaveBeenCalled();
   });
 
-  it('allows technicians to update maintenance while preserving transactional history', async () => {
-    const technician: AuthenticatedUser = {
+  it('allows admins to update maintenance while preserving transactional history', async () => {
+    const admin: AuthenticatedUser = {
       ...requester,
-      roles: ['TECHNICIAN'],
+      roles: ['ADMIN'],
     };
     const supervisor: AuthenticatedUser = {
       ...requester,
@@ -604,7 +604,7 @@ describe('AssetsService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
 
     await service.updateMaintenance(
-      technician,
+      admin,
       assetId,
       maintenanceId,
       updateInput,
@@ -628,9 +628,9 @@ describe('AssetsService', () => {
   });
 
   it('rejects regressive maintenance status transitions', async () => {
-    const technician: AuthenticatedUser = {
+    const admin: AuthenticatedUser = {
       ...requester,
-      roles: ['TECHNICIAN'],
+      roles: ['ADMIN'],
     };
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ status: 'UNDER_MAINTENANCE' }]),
@@ -648,7 +648,7 @@ describe('AssetsService', () => {
 
     await expect(
       service.updateMaintenance(
-        technician,
+        admin,
         '10000000-0000-4000-8000-000000000002',
         '10000000-0000-4000-8000-000000000003',
         UpdateMaintenanceDto.validate({ status: 'SCHEDULED' }),
