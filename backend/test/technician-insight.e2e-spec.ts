@@ -48,7 +48,7 @@ describe('Technician Insight (PostgreSQL)', () => {
         const privateTicket = await makeTicket('outside scope', { assigneeId: users.get('other')!.id });
         await makeTicket('rejected', { status: 'REJECTED' });
         await makeTicket('request', { type: 'SERVICE_REQUEST' });
-        const recent = [];
+        const recent: { id: string }[] = [];
         for (let i = 1; i <= 5; i++) {
           recent.push(await makeTicket(`same asset ${i}`, { createdAt: new Date(now - i * day) }));
         }
@@ -110,6 +110,10 @@ describe('Technician Insight (PostgreSQL)', () => {
             expect(body.references.every(({ match }: { match: string }) => match === 'category')).toBe(true);
           });
           await insight(privateTicket.id).expect(404);
+          await detail(privateTicket.id).expect(404);
+          await detail(noAsset.id).expect(200).expect(({ body }) => expect(body.asset).toBeNull());
+          await tx.assetDeviceLink.update({ where: { id: link.id }, data: { endedAt: new Date(), endReason: 'ASSET_RETURNED' } });
+          await detail(current.id).expect(200).expect(({ body }) => expect(body.asset?.hardware).toBeNull());
           await insight(current.id, 'other').expect(404);
           await insight(current.id, 'owner').expect(403);
           expect(await tx.ticket.findMany({ where: { categoryId: category.id }, orderBy: { id: 'asc' } })).toEqual(before);

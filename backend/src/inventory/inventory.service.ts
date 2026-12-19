@@ -104,13 +104,14 @@ export class InventoryService {
   }
 
   async forAsset(user: AuthenticatedUser, assetId: string) {
-    const staff = user.roles.some((role) => role === 'ADMIN' || role === 'SUPERVISOR' || role === 'TECHNICIAN');
+    const staff = user.roles.some((role) => role === 'ADMIN' || role === 'SUPERVISOR');
+    if (!staff && !user.roles.includes('REQUESTER')) throw new ForbiddenException();
     const asset = await this.prisma.asset.findFirst({
       where: { id: assetId, deletedAt: null,
         ...(!staff ? { assignments: { some: { userId: user.id, returnedAt: null } } } : {}),
       }, select: { id: true },
     });
-    if (!asset || (!staff && !user.roles.includes('REQUESTER'))) throw new NotFoundException();
+    if (!asset) throw new NotFoundException();
     const current = await assetLink(this.prisma, assetId);
     const owner = user.roles.includes('REQUESTER') && current?.assignment.userId === user.id;
     if (!current || (!staff && !owner)) return null;

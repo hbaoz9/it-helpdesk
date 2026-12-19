@@ -29,7 +29,8 @@ describe('Asset hardware inventory writes in PostgreSQL', () => {
     }).compile();
     app = module.createNestApplication();
     await app.init();
-    prisma = app.get(PrismaService);
+    const db = app.get<PrismaService>(PrismaService);
+    prisma = db;
 
     for (const [id, code] of [
       [adminId, 'ADMIN'],
@@ -38,7 +39,7 @@ describe('Asset hardware inventory writes in PostgreSQL', () => {
       [technicianId, 'TECHNICIAN'],
       [supervisorId, 'SUPERVISOR'],
     ] as const) {
-      await prisma.user.create({
+      await db.user.create({
         data: {
           id,
           email: `inventory-${id}@example.test`,
@@ -48,7 +49,7 @@ describe('Asset hardware inventory writes in PostgreSQL', () => {
         },
       });
     }
-    await prisma.assetCategory.create({
+    await db.assetCategory.create({
       data: { id: categoryId, name: `Inventory QA ${categoryId}` },
     });
     const sessions = app.get(SessionService);
@@ -162,6 +163,37 @@ describe('Asset hardware inventory writes in PostgreSQL', () => {
       where: { entityId: linkId, action: 'ASSET_HARDWARE_SYNCED' },
     });
 
+  it('denies warehouse reads and preserves the holder-only scope of a combined Requester and Technician', async () => {
+    const db = prisma!;
+    const { assetId, linkId, deviceId } = await fixture();
+    const session = await app!.get(SessionService).createSession(technicianId);
+    const cookie = `${SESSION_COOKIE}=${session.rawToken}`;
+    for (const suffix of ['', '/categories', '/dashboard', '/assignments', '/history', '/maintenance', `/${assetId}`,
+      ...['assignments', 'maintenance', 'history', 'tickets'].map((key) => `/${assetId}/${key}`)]) {
+      await http().get(`/api/v1/assets${suffix}`).set('Cookie', cookie).expect(403);
+    }
+    const snapshot = `/api/v1/inventory/assets/${assetId}/snapshot`;
+    await http().get(snapshot).set('Cookie', cookie).expect(403);
+    await http().post(`${devicePath(deviceId)}/snapshot`).set('Cookie', cookie)
+      .send(submission(linkId, 0, 'QA')).expect(403);
+    expect(await syncCount(linkId)).toBe(0);
+    await submit(deviceId, submission(linkId, 0, 'QA')).expect(201);
+
+    const role = await db.role.findUniqueOrThrow({ where: { code: 'TECHNICIAN' } });
+    const extraRole = await db.userRole.create({ data: { roleId: role.id, userId: ownerId } });
+    try {
+      await http().get(snapshot).set('Cookie', ownerCookie).expect(200)
+        .expect(({ body }) => expect(body.snapshot.cpuModel).toBe('QA'));
+      await http().get(`/api/v1/assets/${assetId}/assignments`).set('Cookie', ownerCookie).expect(403);
+      const { assignmentId } = await db.assetDeviceLink.findUniqueOrThrow({ where: { id: linkId } });
+      await http().post(`${assetPath(assetId)}/return`).set('Cookie', adminCookie)
+        .send({ assignmentId, conditionAtReturn: 'GOOD' }).expect(201);
+      await http().get(snapshot).set('Cookie', ownerCookie).expect(404);
+    } finally {
+      await db.userRole.deleteMany({ where: { roleId: extraRole.roleId, userId: extraRole.userId } });
+    }
+  });
+
   it('Wave 4.4: reads the merged asset timeline without sharing audit payloads or other assets', async () => {
     const db = prisma!;
     const { assetId, assignmentId, deviceId, linkId } = await fixture();
@@ -201,7 +233,7 @@ describe('Asset hardware inventory writes in PostgreSQL', () => {
       actorId: adminId, entityType: 'USER_DEVICE', entityId: linkId, action: 'ASSET_HARDWARE_SYNCED',
     } });
 
-    for (const cookie of [ownerCookie, nextOwnerCookie]) {
+    for (const cookie of [ownerCookie, nextOwnerCookie, technicianCookie]) {
       await http().get(historyPath).set('Cookie', cookie).expect(403);
       await http().get(globalHistory).set('Cookie', cookie).query({ assetId }).expect(403);
     }
@@ -217,9 +249,8 @@ describe('Asset hardware inventory writes in PostgreSQL', () => {
     ]);
 
     const { body: history } = await http().get(historyPath).set('Cookie', adminCookie).expect(200);
-    for (const cookie of [technicianCookie, supervisorCookie]) {
-      await http().get(historyPath).set('Cookie', cookie).expect(200).expect(history);
-    }
+    await http().get(historyPath).set('Cookie', supervisorCookie).expect(200).expect(history);
+    await http().get(`/api/v1/inventory/assets/${assetId}/snapshot`).set('Cookie', technicianCookie).expect(403);
     expect(history).toContainEqual(expect.objectContaining({ id: legacy.id, details: 'Ghi chú lịch sử cũ', actor: null }));
     expect(history.every((row: { id: string }) => row.id !== unrelated.id && row.id !== wrongType.id)).toBe(true);
     for (const log of expected) {
@@ -243,14 +274,14 @@ describe('Asset hardware inventory writes in PostgreSQL', () => {
     expect(pagedIds).toEqual(ids);
     await http().get(globalHistory).set('Cookie', supervisorCookie).query({ assetId, page: 99, limit: 2 })
       .expect(200).expect({ items: [], total: history.length, page: 99, limit: 2 });
-    await http().get(globalHistory).set('Cookie', technicianCookie)
+    await http().get(globalHistory).set('Cookie', supervisorCookie)
       .query({ assetId, search: `QA-${assetId}`, dateFrom: '2020-01-01', type: 'UPDATED' }).expect(200)
       .expect(({ body }) => expect(body.items.map((item: { id: string }) => item.id)).toEqual([legacy.id]));
 
     const emptyId = randomUUID();
     assetIds.push(emptyId);
     await db.asset.create({ data: { id: emptyId, categoryId, assetTag: `QA-${emptyId}`, name: 'QA without history' } });
-    await http().get(`${assetPath(emptyId)}/history`).set('Cookie', technicianCookie).expect(200).expect([]);
+    await http().get(`${assetPath(emptyId)}/history`).set('Cookie', supervisorCookie).expect(200).expect([]);
     await http().get(globalHistory).set('Cookie', supervisorCookie).query({ assetId: emptyId }).expect(200)
       .expect({ items: [], total: 0, page: 1, limit: 50 });
   });
