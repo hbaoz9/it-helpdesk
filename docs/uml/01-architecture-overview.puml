@@ -1,0 +1,84 @@
+@startuml
+title Kiến trúc tổng thể hệ thống SmartDesk (Phiên bản mới nhất)
+
+skinparam componentStyle rectangle
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam roundcorner 8
+
+actor "Nhân viên\n(REQUESTER)" as req
+actor "Kỹ thuật viên\n(TECHNICIAN)" as tech
+actor "Điều phối viên\n(SUPERVISOR)" as sup
+actor "Quản trị viên\n(ADMIN)" as admin
+
+package "Tầng trình duyệt Web (Frontend SPA)" as fe_pkg #F3F6FB {
+  component "SmartDesk Web App\nReact 19 + TypeScript + Vite 8\nAnt Design 6 + React Router 7\n(Cổng dev: 5174)" as web
+  component "WebLiveRemoteConsole\n(WebRTC P2P + Laser DataChannel\n+ Fallback JPEG + Polling 450ms)" as web_remote
+}
+
+package "Máy trạm nhân viên (Desktop Agent)" as agent_pkg #EEF7F2 {
+  component "SmartDesk Remote Agent v1.0.1\nElectron 45 + React 19 + TypeScript\n(Chỉ tài khoản REQUESTER)" as agent
+  component "AgentRtcClient & Capture\n(desktopCapturer / WebRTC\n/ JPEG Fallback 650ms)" as agent_rtc
+  component "RemoteInputExecutor\n(@nut-tree-fork/nut-js 4.2.6)" as agent_input
+  component "Hardware Collector\n(PowerShell CIM/WMI + Node os)" as agent_hw
+  agent --> agent_rtc
+  agent --> agent_input
+  agent --> agent_hw
+}
+
+package "Tầng máy chủ ứng dụng (Backend API)" as be_pkg #FFF8EE {
+  component "NestJS 12 REST API\n(Cổng mặc định: 3000, Prefix: /api/v1)\nCookie HttpOnly + Argon2id\n(Body parser JSON 3MB)" as api
+  component "Auth / Admin / Categories\nHealth Modules" as mod_core
+  component "Tickets Module\n(SLA Snapshot + Technician Insight\n+ Auto-close timer 72h)" as mod_ticket
+  component "Assets & Inventory Modules\n(AssetDeviceLink + HardwareSnapshot)" as mod_asset
+  component "RemoteSupport Module\n(Signaling RAM Map + Fallback\n+ Notifications API)" as mod_remote
+  component "AiModule\n(Rate limit: 10 lượt/giờ/user)" as mod_ai
+
+  api --> mod_core
+  api --> mod_ticket
+  api --> mod_asset
+  api --> mod_remote
+  api --> mod_ai
+}
+
+package "Tầng dữ liệu (Data Layer)" as db_pkg #F5F2FA {
+  component "Prisma ORM 7\n(@prisma/adapter-pg)" as prisma
+  database "PostgreSQL 17\n(Docker: 127.0.0.1:5433 -> 5432\nDB: it_helpdesk)" as pg
+  prisma --> pg
+}
+
+cloud "Dịch vụ bên ngoài (External Services)" as ext_pkg #FDF2F2 {
+  component "Google Gemini API\n(@google/genai\nMặc định: gemini-3.8-flash)" as gemini
+  component "Google STUN Servers\nstun.l.google.com:19302\nstun1.l.google.com:19302\n(Không có TURN server)" as stun
+}
+
+req --> web : HTTPS / HTTP\n(Cổng 5174 dev)
+tech --> web : HTTPS / HTTP
+sup --> web : HTTPS / HTTP
+admin --> web : HTTPS / HTTP
+req --> agent : Thao tác trực tiếp\ntrên máy Windows
+
+web --> web_remote : Tích hợp trong\nchi tiết Ticket
+web --> api : REST API (JSON)\nCookie: it_helpdesk_session
+
+agent --> api : HTTPS hoặc HTTP LAN*\n(*chỉ RFC 1918 khi bật\nSMARTDESK_ALLOW_INSECURE_LAN=true;\nInventory bắt buộc HTTPS ngoài loopback)
+
+agent_rtc <--> web_remote : WebRTC P2P Video\n(Mạng LAN trực tiếp / STUN)\n(Fallback JPEG đi qua Backend API)
+agent_rtc ..> stun : Tìm ứng viên ICE (UDP)
+web_remote ..> stun : Tìm ứng viên ICE (UDP)
+
+mod_core --> prisma
+mod_ticket --> prisma
+mod_asset --> prisma
+mod_remote --> prisma
+mod_ai --> gemini : HTTPS REST\n(Timeout 30s)
+
+note bottom of mod_remote
+  - Không có WebSocket / Socket.IO server
+  - Không có tự động dò tìm thiết bị LAN (mDNS / UDP broadcast)
+  - Không có Redis / BullMQ Worker riêng
+  - Không tích hợp @nestjs/swagger trong source code
+end note
+
+@enduml

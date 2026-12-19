@@ -1,0 +1,91 @@
+@startuml
+title Sơ đồ Use Case chi tiết – Vai trò TECHNICIAN (Kỹ thuật viên)
+
+left to right direction
+skinparam packageStyle rectangle
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam roundcorner 8
+skinparam nodesep 16
+skinparam ranksep 52
+
+actor "TECHNICIAN\n(Kỹ thuật viên)" as tech
+actor "Desktop Agent\n(Máy Requester)" as agent <<System>>
+
+rectangle "Hệ thống SmartDesk – Phân hệ TECHNICIAN" #FAFCFF {
+
+  package "Xác thực, Dashboard & Thông báo" #EEF4FB {
+    usecase "Đăng nhập / Đăng xuất" as UC_Login
+    usecase "Xem Dashboard tóm tắt công việc\n(cảnh báo SLA, việc P1)" as UC_Dash
+    usecase "Xem & đánh dấu đã đọc thông báo" as UC_Notif
+  }
+
+  package "Xử lý Ticket được giao" #FFF7EB {
+    usecase "Xem danh sách Ticket được giao\n(tìm kiếm, lọc trạng thái/SLA)" as UC_List
+    usecase "Xem chi tiết Ticket & SLA" as UC_Detail
+    usecase "Bắt đầu xử lý Ticket\n(ASSIGNED → IN_PROGRESS)" as UC_Start
+    usecase "Bình luận công khai (PUBLIC)" as UC_PubComment
+    usecase "Ghi chú nội bộ (INTERNAL)" as UC_IntNote
+    usecase "Yêu cầu bổ sung thông tin\n(WAITING_REQUESTER)" as UC_ReqInfo
+    usecase "Giải quyết Ticket\n(nhập resolutionNote → RESOLVED)" as UC_Resolve
+  }
+
+  package "Thông tin hỗ trợ & Tài sản liên quan" #EEF8F2 {
+    usecase "Xem Technician Insight\n(checklist, sự cố lặp lại 30 ngày,\nsự cố tham khảo)" as UC_Insight
+    usecase "Xem thông tin Asset rút gọn\n& HardwareSnapshot (ẩn hostname)" as UC_AssetRef
+  }
+
+  package "Hỗ trợ từ xa (trên trình duyệt Web)" #F5F0FA {
+    usecase "Gửi yêu cầu phiên Remote Support\n(thiết bị VERIFIED)" as UC_ReqRemote
+    usecase "Bắt đầu phiên đã duyệt\n(APPROVED → IN_PROGRESS)" as UC_StartRemote
+    usecase "Xem màn hình & chỉ Laser" as UC_ViewRemote
+    usecase "Điều khiển chuột & bàn phím\n(khi Requester cấp quyền)" as UC_CtrlRemote
+    usecase "Hoàn tất / Hủy phiên hỗ trợ" as UC_EndRemote
+  }
+}
+
+' Actor TECHNICIAN
+tech -- UC_Login
+tech -- UC_Dash
+tech -- UC_Notif
+tech -- UC_List
+tech -- UC_Detail
+tech -- UC_Start
+tech -- UC_PubComment
+tech -- UC_IntNote
+tech -- UC_ReqInfo
+tech -- UC_Resolve
+tech -- UC_Insight
+tech -- UC_ReqRemote
+tech -- UC_StartRemote
+tech -- UC_ViewRemote
+tech -- UC_EndRemote
+
+' Quan hệ Include / Extend đúng ngữ nghĩa UML
+UC_Detail ..> UC_List : <<extend>>
+UC_Insight ..> UC_Detail : <<extend>>
+UC_Insight ..> UC_AssetRef : <<include>>
+UC_ReqInfo ..> UC_Resolve : <<extend>>
+UC_CtrlRemote ..> UC_ViewRemote : <<extend>>
+UC_ViewRemote ..> UC_StartRemote : <<include>>
+
+' Tương tác hệ thống máy đích
+UC_ViewRemote -- agent
+UC_CtrlRemote -- agent
+
+note bottom of UC_Resolve
+  Lưu ý RBAC xác minh từ TicketsController:
+  TECHNICIAN KHÔNG có quyền Phân loại (Triage),
+  Điều chỉnh ưu tiên (override-priority), Phân công
+  hay Từ chối Ticket — các quyền này thuộc SUPERVISOR.
+end note
+
+note bottom of UC_AssetRef
+  TECHNICIAN không vào được trang quản lý
+  kho tài sản (/technician/assets/* bị redirect).
+  Kỹ thuật viên chỉ dùng trình duyệt Web,
+  không cài Desktop Agent.
+end note
+
+@enduml

@@ -1,0 +1,93 @@
+@startuml
+title Sơ đồ Use Case chi tiết – Vai trò REQUESTER (Nhân viên)
+
+left to right direction
+skinparam packageStyle rectangle
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam roundcorner 8
+skinparam nodesep 16
+skinparam ranksep 52
+
+actor "REQUESTER\n(Nhân viên)" as req
+actor "Desktop Agent\n(Electron – Windows)" as agent <<System>>
+actor "Google Gemini API" as gemini <<External System>>
+
+rectangle "Hệ thống SmartDesk – Phân hệ REQUESTER" #FAFCFF {
+
+  package "Xác thực & Thông báo" #EEF4FB {
+    usecase "Đăng nhập / Đăng xuất" as UC_Login
+    usecase "Xem & đánh dấu đã đọc thông báo" as UC_Notif
+  }
+
+  package "Quản lý Ticket của tôi" #FFF7EB {
+    usecase "Tạo Ticket mới" as UC_Create
+    usecase "Tính Ma trận ưu tiên\n& tạo SLA snapshot" as UC_CalcSla
+    usecase "Quét QR QuickReport\n(tự gắn assetId)" as UC_Qr
+    usecase "Nhờ AI phân tích mô tả\n& đề xuất bản nháp" as UC_Ai
+    usecase "Xem danh sách & chi tiết Ticket" as UC_List
+    usecase "Tìm kiếm & lọc Ticket" as UC_Filter
+    usecase "Bình luận công khai\n& bổ sung thông tin" as UC_Comment
+    usecase "Xác nhận đóng Ticket\n(RESOLVED → CLOSED)" as UC_Close
+    usecase "Mở lại Ticket trong 72 giờ\n(kèm lý do)" as UC_Reopen
+  }
+
+  package "Tài sản & Cấu hình phần cứng" #EEF8F2 {
+    usecase "Xem tài sản được cấp phát" as UC_MyAssets
+    usecase "Xem cấu hình phần cứng\n(gồm hostname)" as UC_ViewHw
+    usecase "Đọc & đồng bộ cấu hình phần cứng\n(xem trước TTL 10p, HTTPS)" as UC_SyncHw
+  }
+
+  package "Thiết bị & Hỗ trợ từ xa" #F5F0FA {
+    usecase "Khai báo / cập nhật\nthiết bị cá nhân (PENDING)" as UC_RegDev
+    usecase "Bật/tắt cờ cần hỗ trợ từ xa\ntrên Ticket" as UC_Flag
+    usecase "Chấp thuận / Từ chối\nphiên Remote Support" as UC_Approve
+    usecase "Chia sẻ màn hình\n(WebRTC P2P / JPEG)" as UC_Share
+    usecase "Cấp / Thu hồi quyền\nđiều khiển chuột & phím" as UC_GrantCtrl
+    usecase "Hoàn tất / Hủy phiên hỗ trợ" as UC_End
+  }
+}
+
+' Actor REQUESTER
+req -- UC_Login
+req -- UC_Notif
+req -- UC_Create
+req -- UC_List
+req -- UC_Comment
+req -- UC_Close
+req -- UC_Reopen
+req -- UC_MyAssets
+req -- UC_ViewHw
+req -- UC_RegDev
+req -- UC_Flag
+req -- UC_Approve
+req -- UC_Share
+req -- UC_GrantCtrl
+req -- UC_End
+req -- UC_SyncHw
+
+' Quan hệ Include / Extend đúng ngữ nghĩa UML
+UC_Create ..> UC_CalcSla : <<include>>
+UC_Qr ..> UC_Create : <<extend>>
+UC_Ai ..> UC_Create : <<extend>>
+UC_Filter ..> UC_List : <<extend>>
+UC_GrantCtrl ..> UC_Share : <<include>>
+
+' Hệ thống ngoài (bên phải)
+UC_Ai -- gemini
+UC_Approve -- agent
+UC_Share -- agent
+UC_GrantCtrl -- agent
+UC_End -- agent
+UC_SyncHw -- agent
+
+note right of UC_GrantCtrl
+  Ranh giới đồng ý 3 bước độc lập:
+  (1) Chấp thuận phiên (TTL 15p)
+  (2) Chia sẻ màn hình (streaming=true)
+  (3) Cấp điều khiển OS (remoteControlEnabled=true)
+  DTO cấm bật đồng thời (2) và (3).
+end note
+
+@enduml

@@ -1,0 +1,78 @@
+@startuml
+title Sơ đồ Use Case chi tiết – Vai trò ADMIN (Quản trị viên)
+
+left to right direction
+skinparam packageStyle rectangle
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam roundcorner 8
+skinparam nodesep 16
+skinparam ranksep 52
+
+actor "ADMIN\n(Quản trị viên)" as admin
+
+rectangle "Hệ thống SmartDesk – Phân hệ ADMIN" #FAFCFF {
+
+  package "Xác thực & Thông báo" #EEF4FB {
+    usecase "Đăng nhập / Đăng xuất" as UC_Login
+    usecase "Xem & đánh dấu đã đọc thông báo" as UC_Notif
+  }
+
+  package "Quản trị hệ thống (/api/v1/admin)" #FDF2F2 {
+    usecase "Quản lý tài khoản & vai trò RBAC" as UC_Users
+    usecase "Quản lý danh mục sự cố" as UC_Categories
+    usecase "Cấu hình chính sách SLA (P1–P4)" as UC_Sla
+    usecase "Quản lý danh sách thiết bị hỗ trợ" as UC_Devices
+    usecase "Tra cứu toàn bộ nhật ký AuditLog" as UC_Audit
+  }
+
+  package "Quản lý Tài sản & Phần cứng (/api/v1/assets)" #EEF8F2 {
+    usecase "Xem Dashboard & kho tài sản" as UC_AssetDash
+    usecase "Quản lý danh mục tài sản" as UC_AssetCat
+    usecase "Thêm / Sửa / Xóa mềm / Đổi trạng thái\ntài sản" as UC_AssetCrud
+    usecase "Cấp phát & thu hồi tài sản" as UC_AssignAsset
+    usecase "Liên kết tài sản với UserDevice\n(AssetDeviceLink)" as UC_LinkDev
+    usecase "Tạo & quản lý bảo trì tài sản" as UC_Maint
+    usecase "Xem lịch sử AssetHistory &\nTicket liên quan" as UC_AssetHist
+    usecase "Tạo & in tem QR tài sản (A4)" as UC_QrLabel
+    usecase "Xem đầy đủ HardwareSnapshot\n(gồm hostname)" as UC_HwView
+  }
+
+  package "Xác minh thiết bị" #F5F0FA {
+    usecase "Xác minh / Thu hồi thiết bị\n(IN_PERSON, lý do >= 20 ký tự)" as UC_Verify
+  }
+}
+
+admin -- UC_Login
+admin -- UC_Notif
+admin -- UC_Users
+admin -- UC_Categories
+admin -- UC_Sla
+admin -- UC_Devices
+admin -- UC_Audit
+admin -- UC_AssetDash
+admin -- UC_AssetCat
+admin -- UC_AssetCrud
+admin -- UC_AssignAsset
+admin -- UC_LinkDev
+admin -- UC_Maint
+admin -- UC_AssetHist
+admin -- UC_QrLabel
+admin -- UC_HwView
+admin -- UC_Verify
+
+' Quan hệ Include / Extend đúng ngữ nghĩa UML
+UC_LinkDev ..> UC_AssignAsset : <<extend>>
+UC_QrLabel ..> UC_AssetCrud : <<extend>>
+UC_HwView ..> UC_AssetDash : <<extend>>
+
+note bottom of UC_Audit
+  Phạm vi loại trừ xác minh từ Controllers:
+  - ADMIN KHÔNG thao tác trực tiếp trên TicketsController
+    (không tạo, phân loại, phân công hay xử lý Ticket).
+  - ADMIN KHÔNG truy cập phiên Remote Support live
+    hay xem khung hình màn hình của nhân viên.
+end note
+
+@enduml
