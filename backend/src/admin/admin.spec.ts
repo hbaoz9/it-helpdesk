@@ -397,6 +397,7 @@ describe('AdminModule (Identity, Categories & SLA Policies)', () => {
           },
         ),
       },
+      $queryRaw: vi.fn(async () => []),
       $transaction: vi.fn(),
     };
 

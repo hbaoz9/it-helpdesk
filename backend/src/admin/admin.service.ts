@@ -13,6 +13,7 @@ import {
   type TicketPriority,
 } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { lockUserAccounts } from '../prisma/lock-user-accounts.js';
 import type {
   AdminAuditLogsQueryDto,
   AdminCategoriesQueryDto,
@@ -223,21 +224,6 @@ export class AdminService {
     userId: string,
     dto: UpdateAdminUserDto,
   ): Promise<AdminUserRecord> {
-    const existing = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: {
-        userRoles: {
-          include: {
-            role: true,
-          },
-        },
-      },
-    });
-
-    if (!existing) {
-      throw new NotFoundException('User account not found');
-    }
-
     if (actor.id === userId && dto.active === false) {
       throw new BadRequestException(
         'Cannot deactivate your own administrator account',
@@ -260,6 +246,14 @@ export class AdminService {
         : undefined;
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Lock before changing memberships, not just at the later user update.
+      await lockUserAccounts(tx, [userId]);
+      const existing = await tx.user.findUnique({
+        where: { id: userId },
+        include: { userRoles: { include: { role: true } } },
+      });
+      if (!existing) throw new NotFoundException('User account not found');
+
       if (dto.roles !== undefined) {
         const roleIds: string[] = [];
         for (const roleCode of dto.roles) {
