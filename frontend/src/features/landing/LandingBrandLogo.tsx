@@ -1,4 +1,4 @@
-import smartDeskLogoImg from '../../assets/smartdesk-logo.png';
+import BrandMark from '../../shared/layout/BrandMark';
 
 interface LandingBrandLogoProps {
   compact?: boolean;
@@ -10,14 +10,7 @@ export default function LandingBrandLogo({
   return (
     <span className={`sd-brand-wrap${compact ? ' is-compact' : ''}`}>
       <span className="sd-brand-icon-frame" aria-hidden="true">
-        <img
-          src={smartDeskLogoImg}
-          alt=""
-          width={40}
-          height={40}
-          decoding="async"
-          className="sd-brand-icon-img"
-        />
+        <BrandMark className="sd-brand-icon-img" />
       </span>
       <span className="sd-brand-text">
         <strong className="sd-brand-name">SmartDesk</strong>

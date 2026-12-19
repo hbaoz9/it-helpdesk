@@ -10,6 +10,7 @@ import {
   type IpcMainInvokeEvent,
 } from 'electron';
 import { AgentController } from './agent-controller.js';
+import { inventoryIpcResult } from './inventory-ipc.js';
 import { NutJsInputPort } from './nut-input.js';
 import { RemoteInputExecutor } from './remote-input-executor.js';
 import type {
@@ -106,13 +107,18 @@ if (!app.requestSingleInstanceLock()) {
       assertInventoryWindow(event);
       const input = requireRecord(value);
       if (typeof input.includeHostname !== 'boolean') throw new Error('Invalid hostname option.');
-      return requireController().prepareInventory(requireString(input.deviceId, 'deviceId'), input.includeHostname);
+      const deviceId = requireString(input.deviceId, 'deviceId');
+      const { includeHostname } = input;
+      return inventoryIpcResult('prepare', () => requireController().prepareInventory(deviceId, includeHostname));
     });
     ipcMain.handle('agent:inventory-submit', (event, value: unknown) => {
       assertInventoryWindow(event);
       const input = requireRecord(value);
       if (typeof input.includeHostname !== 'boolean') throw new Error('Invalid hostname option.');
-      return requireController().submitInventory(requireString(input.deviceId, 'deviceId'), requireString(input.previewId, 'previewId'), input.includeHostname);
+      const deviceId = requireString(input.deviceId, 'deviceId');
+      const previewId = requireString(input.previewId, 'previewId');
+      const { includeHostname } = input;
+      return inventoryIpcResult('submit', () => requireController().submitInventory(deviceId, previewId, includeHostname));
     });
     ipcMain.handle('agent:inventory-discard', (event) => {
       assertInventoryWindow(event);

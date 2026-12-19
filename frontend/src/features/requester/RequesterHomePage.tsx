@@ -1,3 +1,5 @@
+import { RoleBanner, WorkspaceStat } from '../../shared/components/RoleWorkspace';
+import DataTable from '../../shared/components/DataTable';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -6,9 +8,7 @@ import {
   Input,
   Select,
   Spin,
-  Table,
   Tag,
-  Tooltip,
   Typography,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -19,9 +19,7 @@ import {
   ClockCircleOutlined,
   DesktopOutlined,
   EyeOutlined,
-  FileTextOutlined,
   HddOutlined,
-  InfoCircleOutlined,
   LaptopOutlined,
   MobileOutlined,
   PlusOutlined,
@@ -44,7 +42,6 @@ import type {
 } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/useAuth';
 import { PRIORITY_METADATA, STATUS_METADATA } from './ticketMetadata';
-import welcomeBannerIllustration from '../../assets/welcome-banner-illustration.png';
 
 interface TicketCounts {
   total: number;
@@ -89,30 +86,6 @@ const ASSET_STATUS_FALLBACK: Record<AssetStatus, string> = {
   DISPOSED: 'Thanh lý',
   LOST: 'Báo mất',
 };
-
-const quickActions = [
-  {
-    title: 'Tạo yêu cầu',
-    description: 'Gửi yêu cầu hỗ trợ IT mới.',
-    path: '/requester/tickets/new',
-    icon: <PlusOutlined />,
-    className: 'requester-action-create',
-  },
-  {
-    title: 'Yêu cầu của tôi',
-    description: 'Theo dõi và quản lý các Ticket.',
-    path: '/requester/tickets',
-    icon: <FileTextOutlined />,
-    className: 'requester-action-tickets',
-  },
-  {
-    title: 'Tài sản của tôi',
-    description: 'Xem các thiết bị được cấp phát.',
-    path: '/requester/assets',
-    icon: <LaptopOutlined />,
-    className: 'requester-action-assets',
-  },
-];
 
 function getDeviceIcon(asset: AssetRecord) {
   const hint = `${asset.category.name} ${asset.name}`.toLocaleLowerCase('vi-VN');
@@ -259,24 +232,14 @@ export default function RequesterHomePage() {
       ),
     },
     {
-      title: 'TIÊU ĐỀ SỰ CỐ',
+      title: 'Nội dung',
+      className: 'sd-table-main-cell',
       dataIndex: 'title',
-      ellipsis: true,
-      render: (title: string) => (
-        <Tooltip title={title}>
+      render: (title: string, ticket) => (
+        <div>
           <span className="requester-home-ticket-title">{title}</span>
-        </Tooltip>
-      ),
-    },
-    {
-      title: 'DANH MỤC',
-      dataIndex: ['category', 'name'],
-      width: 134,
-      responsive: ['md'],
-      render: (categoryName: string) => (
-        <span className="requester-table-category" title={categoryName}>
-          {categoryName}
-        </span>
+          <span className="requester-table-category" title={ticket.category.name}>{ticket.category.name}</span>
+        </div>
       ),
     },
     {
@@ -320,9 +283,10 @@ export default function RequesterHomePage() {
         ),
     },
     {
-      title: '',
+      title: 'Thao tác',
       key: 'action',
-      width: 40,
+      fixed: 'right',
+      width: 60,
       align: 'center',
       render: (_: unknown, ticket) => (
         <Button
@@ -346,11 +310,7 @@ export default function RequesterHomePage() {
     value: number;
     path: string;
     icon: React.ReactNode;
-    className: string;
-    badgeText?: string;
-    badgeTone?: 'blue' | 'live';
     supportingText: string;
-    supportingTone?: 'positive' | 'neutral';
   }> = [
     {
       key: 'TOTAL',
@@ -358,16 +318,12 @@ export default function RequesterHomePage() {
       value: counts.total,
       path: '/requester/tickets',
       icon: <AppstoreOutlined />,
-      className: 'requester-stat-total',
-      badgeText: 'Tất cả',
-      badgeTone: 'blue',
       supportingText:
         monthlyCount !== null
           ? monthlyCount > 0
             ? `↑ +${monthlyCount} trong tháng này`
             : 'Chưa có yêu cầu mới tháng này'
           : 'Tất cả trạng thái',
-      supportingTone: monthlyCount !== null && monthlyCount > 0 ? 'positive' : 'neutral',
     },
     {
       key: 'NEW',
@@ -375,9 +331,7 @@ export default function RequesterHomePage() {
       value: counts.new,
       path: '/requester/tickets?status=NEW',
       icon: <ClockCircleOutlined />,
-      className: 'requester-stat-new',
       supportingText: 'Đang chờ điều phối',
-      supportingTone: 'neutral',
     },
     {
       key: 'IN_PROGRESS',
@@ -385,11 +339,7 @@ export default function RequesterHomePage() {
       value: counts.inProgress,
       path: '/requester/tickets?status=IN_PROGRESS',
       icon: <SyncOutlined />,
-      className: 'requester-stat-progress',
-      badgeText: counts.inProgress > 0 ? '• Live' : undefined,
-      badgeTone: 'live',
       supportingText: 'Kỹ thuật viên đang hỗ trợ',
-      supportingTone: 'neutral',
     },
     {
       key: 'RESOLVED',
@@ -397,9 +347,7 @@ export default function RequesterHomePage() {
       value: counts.resolved,
       path: '/requester/tickets?status=RESOLVED',
       icon: <CheckCircleOutlined />,
-      className: 'requester-stat-resolved',
       supportingText: 'Đã hoàn tất xử lý',
-      supportingTone: 'neutral',
     },
   ];
 
@@ -407,38 +355,20 @@ export default function RequesterHomePage() {
 
   return (
     <div className="requester-page requester-dashboard">
-      <header className="requester-welcome-banner">
-        <div className="requester-welcome-wave" aria-hidden="true" />
-        <img
-          src={welcomeBannerIllustration}
-          alt=""
-          aria-hidden="true"
-          className="requester-welcome-illustration"
-        />
-        <div className="requester-welcome-copy">
-          <Typography.Title level={2}>
-            Xin chào, {user?.fullName ?? 'bạn'} 👋
-          </Typography.Title>
-          <Typography.Text className="requester-welcome-subtitle">
-            Theo dõi tiến độ xử lý yêu cầu hỗ trợ IT, trạng thái SLA và quản lý thiết bị được cấp phát.
-          </Typography.Text>
-        </div>
-      </header>
-
-      <section aria-label="Truy cập nhanh" className="requester-quick-grid">
-        {quickActions.map((action) => (
-          <Link key={action.path} to={action.path} className={`requester-quick-action ${action.className}`}>
-            <span className="requester-quick-action-icon" aria-hidden="true">
-              {action.icon}
-            </span>
-            <span className="requester-quick-action-copy">
-              <strong>{action.title}</strong>
-              <small>{action.description}</small>
-            </span>
-            <RightOutlined className="requester-quick-action-arrow" aria-hidden="true" />
-          </Link>
-        ))}
-      </section>
+      <RoleBanner
+        title="Trung tâm hỗ trợ IT"
+        description="Gửi yêu cầu và theo dõi tiến độ hỗ trợ của bạn."
+        action={(
+          <Button
+            type="primary"
+            className="requester-banner-action"
+            icon={<PlusOutlined aria-hidden="true" />}
+            onClick={() => navigate('/requester/tickets/new')}
+          >
+            Tạo yêu cầu
+          </Button>
+        )}
+      />
 
       <section aria-labelledby="requester-ticket-stats">
         <div className="requester-dashboard-section-heading">
@@ -446,45 +376,11 @@ export default function RequesterHomePage() {
             Tổng quan yêu cầu
           </Typography.Title>
         </div>
-        <div className="requester-stats-grid">
+        <div className="role-stats">
           {statCards.map((stat) => (
-            <button
-              key={stat.key}
-              type="button"
-              className={`requester-stat-card ${stat.className}`}
-              onClick={() => navigate(stat.path)}
-              aria-label={`${stat.title}: ${loading ? 'đang tải' : error ? 'không tải được' : stat.value}. Mở danh sách yêu cầu.`}
-            >
-              <span className="requester-stat-icon" aria-hidden="true">
-                {stat.icon}
-              </span>
-              <span className="requester-stat-main">
-                <span className="requester-stat-row-top">
-                  <span className="requester-stat-title">{stat.title}</span>
-                  {stat.badgeText && (
-                    <span
-                      className={`requester-stat-pill${
-                        stat.badgeTone === 'live' ? ' is-live' : ' is-blue'
-                      }`}
-                    >
-                      {stat.badgeText}
-                    </span>
-                  )}
-                </span>
-                <span className="requester-stat-row-bottom">
-                  <strong className="requester-stat-value">
-                    {loading ? <Spin size="small" /> : error ? '—' : stat.value}
-                  </strong>
-                  <span
-                    className={`requester-stat-support${
-                      stat.supportingTone === 'positive' ? ' is-positive' : ''
-                    }`}
-                  >
-                    {stat.supportingText}
-                  </span>
-                </span>
-              </span>
-            </button>
+            <WorkspaceStat key={stat.key} label={stat.title} icon={stat.icon}
+              value={loading ? <Spin size="small" aria-label="Đang tải" /> : error ? '—' : stat.value}
+              detail={stat.supportingText} onClick={() => navigate(stat.path)} />
           ))}
         </div>
       </section>
@@ -585,13 +481,13 @@ export default function RequesterHomePage() {
                 </Empty>
               </div>
             ) : !error ? (
-              <Table<TicketRecord>
+              <DataTable<TicketRecord>
                 className="requester-home-ticket-table"
                 rowKey="id"
                 columns={ticketColumns}
                 dataSource={filteredTickets}
                 pagination={false}
-                scroll={{ x: 640 }}
+                scroll={{ x: 620 }}
                 size="small"
                 onRow={(ticket) => ({
                   onClick: () => navigate(`/requester/tickets/${encodeURIComponent(ticket.id)}`),
@@ -602,10 +498,6 @@ export default function RequesterHomePage() {
           </div>
 
           <div className="requester-panel-footer">
-            <span className="requester-sync-note">
-              <InfoCircleOutlined aria-hidden="true" />
-              <span>Hiển thị dữ liệu đồng bộ theo thời gian thực</span>
-            </span>
             <Link to="/requester/tickets" className="requester-view-all-link">
               Xem tất cả yêu cầu <ArrowRightOutlined aria-hidden="true" />
             </Link>

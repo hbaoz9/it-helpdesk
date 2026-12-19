@@ -1,3 +1,4 @@
+import DataTable from '../../shared/components/DataTable';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -9,7 +10,6 @@ import {
   Select,
   Space,
   Spin,
-  Table,
   Tag,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -37,6 +37,9 @@ import {
 } from './supervisorSla';
 import { useSupervisorTicketPage } from './useSupervisorTicketPage';
 import '../../styles/InternalWorkspace.css';
+import './AssignmentManagementPage.css';
+
+const assignmentTableWidth = 1062;
 
 const AssignmentManagementPage = () => {
   const [unassignedPage, setUnassignedPage] = useState(1);
@@ -124,18 +127,13 @@ const AssignmentManagementPage = () => {
 
   const buildColumns = (isAssignedTable: boolean): ColumnsType<TicketRecord> => [
     {
-      title: 'Mã Ticket',
-      dataIndex: 'code',
-      key: 'code',
-      width: 150,
-      render: (code: string) => <span className="iw-ticket-code">{code}</span>,
-    },
-    {
       title: 'Tiêu đề sự cố',
       dataIndex: 'title',
       key: 'title',
+      className: 'sd-table-main-cell',
       render: (title: string, record) => (
         <div>
+          <span className="iw-ticket-code sd-table-id">{record.code}</span>
           <div className="iw-ticket-title">{title}</div>
           <span className="iw-muted" style={{ fontSize: 12 }}>
             {record.category.name} · Người gửi: {record.requester.fullName}
@@ -147,7 +145,8 @@ const AssignmentManagementPage = () => {
       title: 'Ưu tiên',
       dataIndex: 'priority',
       key: 'priority',
-      width: 135,
+      width: 132,
+      className: 'iw-assignment-tag-cell',
       render: (priority: TicketRecord['priority']) => (
         <TicketPriorityTag priority={priority} />
       ),
@@ -156,7 +155,8 @@ const AssignmentManagementPage = () => {
       title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
-      width: 210,
+      width: 128,
+      className: 'iw-assignment-tag-cell',
       render: (status: TicketRecord['status']) => (
         <TicketStatusTag status={status} />
       ),
@@ -164,13 +164,13 @@ const AssignmentManagementPage = () => {
     {
       title: 'Tình trạng SLA',
       key: 'sla',
-      width: 220,
+      width: 154,
       render: (_, record) => renderSupervisorSlaCell(record),
     },
     {
       title: 'Kỹ thuật viên hiện tại',
       key: 'assignee',
-      width: 170,
+      width: 146,
       render: (_, record) =>
         record.assignee ? (
           <strong>{record.assignee.fullName}</strong>
@@ -182,13 +182,14 @@ const AssignmentManagementPage = () => {
       title: 'Thời điểm tạo',
       dataIndex: 'createdAt',
       key: 'createdAt',
-      width: 165,
-      render: (val: string) => formatDateTimeVi(val),
+      width: 156,
+      render: (value: string) => <time className="iw-assignment-time" dateTime={value}>{formatDateTimeVi(value)}</time>,
     },
     {
       title: 'Thao tác',
       key: 'action',
-      width: 190,
+      width: 132,
+      fixed: 'right',
       render: (_, record) => {
         const canReassign =
           isAssignedTable &&
@@ -199,15 +200,16 @@ const AssignmentManagementPage = () => {
           <Button
             type={isAssignedTable ? 'default' : 'primary'}
             size="small"
+            title={record.status === 'NEW' ? 'Phải phân loại trước khi phân công (BR-01)' : undefined}
             onClick={() => setSelectedTicketId(record.id)}
           >
             {record.status === 'NEW'
-              ? 'Phân loại trước (BR-01)'
+              ? 'Phân loại trước'
               : isAssignedTable
                 ? canReassign
-                  ? 'Phân công lại (Reassign)'
+                  ? 'Phân công lại'
                   : 'Xem chi tiết'
-                : 'Phân công Technician'}
+                : 'Phân công'}
           </Button>
         );
       },
@@ -314,7 +316,7 @@ const AssignmentManagementPage = () => {
                 <Button onClick={loadAssignments}>Làm mới</Button>
               </Space>
             </div>
-            <Row gutter={[12, 12]}>
+            <Row gutter={[12, 12]} className="sd-table-filters">
               <Col xs={24} lg={6}>
                 <Input.Search
                   allowClear
@@ -378,12 +380,13 @@ const AssignmentManagementPage = () => {
               ) : unassigned.loading ? (
                 <Spin aria-label="Đang tải dữ liệu Ticket" />
               ) : (
-                <Table<TicketRecord>
+                <DataTable<TicketRecord>
+                  className="iw-assignment-table"
                   rowKey="id"
                   columns={buildColumns(false)}
                   dataSource={unassigned.rows}
                   pagination={{ current: unassignedPage, pageSize: 6, total: unassigned.total, onChange: setUnassignedPage, showSizeChanger: false }}
-                  scroll={{ x: 1180 }}
+                  scroll={{ x: assignmentTableWidth }}
                   locale={{
                     emptyText: hasFilters ? (
                       <Empty description="Không có Ticket chưa phân công khớp bộ lọc">
@@ -421,12 +424,13 @@ const AssignmentManagementPage = () => {
               ) : assigned.loading ? (
                 <Spin aria-label="Đang tải dữ liệu Ticket" />
               ) : (
-                <Table<TicketRecord>
+                <DataTable<TicketRecord>
+                  className="iw-assignment-table"
                   rowKey="id"
                   columns={buildColumns(true)}
                   dataSource={assigned.rows}
                   pagination={{ current: assignedPage, pageSize: 8, total: assigned.total, onChange: setAssignedPage, showSizeChanger: false }}
-                  scroll={{ x: 1180 }}
+                  scroll={{ x: assignmentTableWidth }}
                   locale={{
                     emptyText: hasFilters ? (
                       <Empty description="Không có Ticket đã phân công khớp bộ lọc">

@@ -1,0 +1,9 @@
+.ticket-remote-device-controls .ant-select {
+  width: min(100%, 300px);
+  min-width: 0;
+}
+
+.ticket-remote-device-options .ant-select-item-option-content {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

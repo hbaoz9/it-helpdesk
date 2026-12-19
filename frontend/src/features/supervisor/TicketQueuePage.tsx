@@ -1,3 +1,5 @@
+import { assessmentLevelLabels } from '../../shared/components/tickets/ticketMetadata';
+import DataTable from '../../shared/components/DataTable';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -9,7 +11,6 @@ import {
   Select,
   Space,
   Spin,
-  Table,
   Tag,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -109,18 +110,13 @@ const TicketQueuePage = () => {
 
   const columns: ColumnsType<TicketRecord> = [
     {
-      title: 'Mã Ticket',
-      dataIndex: 'code',
-      key: 'code',
-      width: 150,
-      render: (code: string) => <span className="iw-ticket-code">{code}</span>,
-    },
-    {
       title: 'Tiêu đề & Danh mục',
       dataIndex: 'title',
       key: 'title',
+      className: 'sd-table-main-cell',
       render: (title: string, record) => (
         <div>
+          <span className="iw-ticket-code sd-table-id">{record.code}</span>
           <div className="iw-ticket-title">{title}</div>
           <span className="iw-muted" style={{ fontSize: 12 }}>
             {record.category.name} · Người gửi: {record.requester.fullName}
@@ -129,12 +125,12 @@ const TicketQueuePage = () => {
       ),
     },
     {
-      title: 'Impact × Urgency',
+      title: 'Ảnh hưởng × Khẩn cấp',
       key: 'matrix',
-      width: 150,
+      width: 96,
       render: (_, record) => (
         <span>
-          <Tag>{record.impact}</Tag> × <Tag>{record.urgency}</Tag>
+          <Tag>{assessmentLevelLabels[record.impact]}</Tag> × <Tag>{assessmentLevelLabels[record.urgency]}</Tag>
         </span>
       ),
     },
@@ -142,7 +138,7 @@ const TicketQueuePage = () => {
       title: 'Ưu tiên',
       dataIndex: 'priority',
       key: 'priority',
-      width: 135,
+      width: 105,
       render: (priority: TicketRecord['priority']) => (
         <TicketPriorityTag priority={priority} />
       ),
@@ -151,7 +147,7 @@ const TicketQueuePage = () => {
       title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
-      width: 210,
+      width: 123,
       render: (status: TicketRecord['status']) => (
         <TicketStatusTag status={status} />
       ),
@@ -159,30 +155,31 @@ const TicketQueuePage = () => {
     {
       title: 'Tình trạng SLA',
       key: 'sla',
-      width: 220,
+      width: 158,
       render: (_, record) => renderSupervisorSlaCell(record),
     },
     {
       title: 'Thời điểm tạo',
       dataIndex: 'createdAt',
       key: 'createdAt',
-      width: 165,
+      width: 128,
       render: (val: string) => formatDateTimeVi(val),
     },
     {
       title: 'Điều phối',
       key: 'action',
-      width: 210,
+      width: 135,
+      fixed: 'right',
       render: (_, record) => (
-        <Space>
+        <Space wrap>
           <Button
             type="primary"
             size="small"
             onClick={() => setSelectedTicketId(record.id)}
           >
             {record.status === 'NEW'
-              ? 'Phân loại (Triage)'
-              : 'Phân công (Assign)'}
+              ? 'Phân loại'
+              : 'Phân công'}
           </Button>
           <Button
             size="small"
@@ -205,7 +202,7 @@ const TicketQueuePage = () => {
             </h2>
             <p className="iw-card-subtitle">
               Tiếp nhận Ticket ở trạng thái NEW để phân loại sang TRIAGED, từ
-              chối Ticket không hợp lệ hoặc phân công Kỹ thuật viên (ASSIGNED)
+              chối Ticket không hợp lệ hoặc phân công Kỹ thuật viên
             </p>
           </div>
           <Space wrap>
@@ -225,20 +222,21 @@ const TicketQueuePage = () => {
             type={queueFilter === 'NEW' ? 'primary' : 'default'}
             onClick={() => { setQueueFilter('NEW'); setPage(1); }}
           >
-            NEW – Chờ phân loại ({queueCounts?.fresh ?? '—'})
+            Chờ phân loại ({queueCounts?.fresh ?? '—'})
           </Button>
           <Button
             type={queueFilter === 'TRIAGED' ? 'primary' : 'default'}
             onClick={() => { setQueueFilter('TRIAGED'); setPage(1); }}
           >
-            TRIAGED – Chờ phân công ({queueCounts?.triaged ?? '—'})
+            Chờ phân công ({queueCounts?.triaged ?? '—'})
           </Button>
         </Space>
 
-        <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
+        <Row gutter={[12, 12]} className="sd-table-filters" style={{ marginBottom: 16 }}>
           <Col xs={24} md={10}>
             <Input.Search
               allowClear
+              aria-label="Tìm trong hàng đợi"
               placeholder="Tìm theo mã Ticket, tiêu đề, danh mục hoặc người gửi..."
               value={searchQuery}
               onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
@@ -246,6 +244,7 @@ const TicketQueuePage = () => {
           </Col>
           <Col xs={24} sm={12} md={7}>
             <Select
+              aria-label="Lọc theo mức ưu tiên"
               style={{ width: '100%' }}
               value={priorityFilter}
               options={SUPERVISOR_PRIORITY_OPTIONS}
@@ -254,6 +253,7 @@ const TicketQueuePage = () => {
           </Col>
           <Col xs={24} sm={12} md={7}>
             <Select
+              aria-label="Lọc theo SLA"
               style={{ width: '100%' }}
               value={slaFilter}
               options={QUEUE_SLA_OPTIONS}
@@ -284,7 +284,7 @@ const TicketQueuePage = () => {
             <Spin tip="Đang tải hàng đợi..." />
           </div>
         ) : !error ? (
-          <Table<TicketRecord>
+          <DataTable<TicketRecord>
             rowKey="id"
             columns={columns}
             dataSource={queueTickets}
@@ -292,7 +292,7 @@ const TicketQueuePage = () => {
               current: page, pageSize: 8, total, onChange: setPage,
               showTotal: (count) => 'Tổng ' + count + ' Ticket', showSizeChanger: false,
             }}
-            scroll={{ x: 1180 }}
+            scroll={{ x: 960 }}
             locale={{
               emptyText: hasFilters ? (
                 <Empty description="Không có Ticket nào trong hàng đợi khớp bộ lọc">

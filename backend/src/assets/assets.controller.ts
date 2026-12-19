@@ -35,13 +35,13 @@ import { AssetsService } from './assets.service.js';
 export class AssetsController {
   constructor(private readonly assetsService: AssetsService) {}
 
-  @Roles('TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Roles('SUPERVISOR', 'ADMIN')
   @Get('dashboard')
   dashboard(@Req() request: AuthenticatedRequest) {
     return this.assetsService.dashboard(request.user);
   }
 
-  @Roles('REQUESTER', 'TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Roles('REQUESTER', 'SUPERVISOR', 'ADMIN')
   @Get('categories')
   categories(@Req() request: AuthenticatedRequest) {
     return this.assetsService.categories(request.user);
@@ -97,7 +97,7 @@ export class AssetsController {
     );
   }
 
-  @Roles('TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Roles('SUPERVISOR', 'ADMIN')
   @Get()
   findAll(
     @Req() request: AuthenticatedRequest,
@@ -109,7 +109,7 @@ export class AssetsController {
     );
   }
 
-  @Roles('TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Roles('SUPERVISOR', 'ADMIN')
   @Get('assignments')
   assignmentRecords(
     @Req() request: AuthenticatedRequest,
@@ -121,7 +121,7 @@ export class AssetsController {
     );
   }
 
-  @Roles('TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Roles('SUPERVISOR', 'ADMIN')
   @Get('maintenance')
   maintenanceRecords(
     @Req() request: AuthenticatedRequest,
@@ -133,7 +133,7 @@ export class AssetsController {
     );
   }
 
-  @Roles('TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Roles('SUPERVISOR', 'ADMIN')
   @Get('history')
   historyRecords(
     @Req() request: AuthenticatedRequest,
@@ -174,7 +174,7 @@ export class AssetsController {
     return this.assetsService.remove(request.user, id);
   }
 
-  @Roles('TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Roles('SUPERVISOR', 'ADMIN')
   @Get(':id')
   findOne(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
     return this.assetsService.findOne(request.user, id);
@@ -255,13 +255,13 @@ export class AssetsController {
     );
   }
 
-  @Roles('TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Roles('SUPERVISOR', 'ADMIN')
   @Get(':id/maintenance')
   maintenance(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
     return this.assetsService.maintenance(request.user, id);
   }
 
-  @Roles('TECHNICIAN', 'ADMIN')
+  @Roles('ADMIN')
   @Post(':id/maintenance')
   createMaintenance(
     @Req() request: AuthenticatedRequest,
@@ -275,7 +275,7 @@ export class AssetsController {
     );
   }
 
-  @Roles('TECHNICIAN', 'ADMIN')
+  @Roles('ADMIN')
   @Patch(':id/maintenance/:maintenanceId')
   updateMaintenance(
     @Req() request: AuthenticatedRequest,
@@ -291,13 +291,13 @@ export class AssetsController {
     );
   }
 
-  @Roles('TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Roles('SUPERVISOR', 'ADMIN')
   @Get(':id/history')
   history(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
     return this.assetsService.history(request.user, id);
   }
 
-  @Roles('TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Roles('SUPERVISOR', 'ADMIN')
   @Get(':id/tickets')
   relatedTickets(
     @Req() request: AuthenticatedRequest,

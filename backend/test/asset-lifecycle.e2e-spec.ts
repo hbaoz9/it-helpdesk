@@ -141,7 +141,7 @@ describe('Asset lifecycle in PostgreSQL', () => {
   async function schedule(id: string) {
     const response = await http()
       .post(`${path(id)}/maintenance`)
-      .set('x-test-role', 'TECHNICIAN')
+      .set('x-test-role', 'ADMIN')
       .send({ title: 'QA inspection', type: 'INSPECTION' })
       .expect(201);
     return String(response.body.id);
@@ -150,7 +150,7 @@ describe('Asset lifecycle in PostgreSQL', () => {
     id: string,
     record: string,
     body: object,
-    role = 'TECHNICIAN',
+    role = 'ADMIN',
   ) =>
     http()
       .patch(`${path(id)}/maintenance/${record}`)
@@ -185,10 +185,11 @@ describe('Asset lifecycle in PostgreSQL', () => {
     });
     const assetBefore = await prisma.asset.findUniqueOrThrow({ where: { id: assetId } });
     const ticketsBefore = await prisma.ticket.findMany({ where: { assetId }, orderBy: { id: 'asc' } });
-    for (const role of ['ADMIN', 'SUPERVISOR', 'TECHNICIAN']) {
+    for (const role of ['ADMIN', 'SUPERVISOR']) {
       await http().get(path(assetId)).set('x-test-role', role).expect(200)
         .expect(({ body }) => expect(body).toMatchObject({ recentIncidentCount: 3, warrantyAttention: null }));
     }
+    await http().get(path(assetId)).set('x-test-role', 'TECHNICIAN').expect(403);
     await http().get(path(assetId)).set('x-test-role', 'REQUESTER').expect(403)
       .expect(({ body }) => expect(body).not.toHaveProperty('recentIncidentCount'));
     expect(await prisma.asset.findUniqueOrThrow({ where: { id: assetId } })).toEqual(assetBefore);
@@ -238,6 +239,24 @@ describe('Asset lifecycle in PostgreSQL', () => {
         ({ action }) => action,
       ),
     ).toEqual(expect.arrayContaining(['ASSIGNED', 'RETURNED']));
+  });
+
+  it('denies maintenance writes without changing the asset, records or history, including legacy creator', async () => {
+    const assetId = await asset();
+    const adminRecord = await schedule(assetId);
+    const legacyRecord = await schedule(assetId);
+    await prisma.assetMaintenance.update({ where: { id: legacyRecord }, data: { createdById: actors.get('TECHNICIAN')!.id } });
+    const snapshot = async () => ({
+      asset: await prisma.asset.findUniqueOrThrow({ where: { id: assetId } }),
+      maintenance: await prisma.assetMaintenance.findMany({ where: { assetId }, orderBy: { id: 'asc' } }),
+      history: await prisma.assetHistory.findMany({ where: { assetId }, orderBy: { id: 'asc' } }),
+    });
+    const before = await snapshot();
+    await http().post(`${path(assetId)}/maintenance`).set('x-test-role', 'TECHNICIAN').send({ title: 'QA inspection' }).expect(403);
+    for (const record of [adminRecord, legacyRecord]) {
+      await maintenance(assetId, record, { status: 'IN_PROGRESS' }, 'TECHNICIAN').expect(403);
+    }
+    expect(await snapshot()).toEqual(before);
   });
 
   it('keeps schedules separate, requires a return before start and records condition only on completion', async () => {

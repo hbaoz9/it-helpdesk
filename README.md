@@ -235,6 +235,13 @@ API `POST /api/v1/ai/assist` nhận `{ "description": "..." }` (20–2000 ký t�
 
 Endpoint cần Session và role `REQUESTER`. Giới hạn 10 lượt mỗi người dùng trong một giờ trên mỗi tiến trình Backend; triển khai nhiều instance cần rate limiter dùng chung. Thiếu key, key/model không hợp lệ hoặc Gemini tạm ngừng trả 503; timeout trả 504; lỗi provider khác trả 502; hết quota hoặc vượt giới hạn trả 429. Không có kết quả AI giả khi provider chưa cấu hình. Có thể chạy test không cần key bằng `npm run test -- src/ai/ai.spec.ts` trong `backend/`. Demo live cần key hợp lệ, quota khả dụng và kết nối tới Gemini. Free Tier có giới hạn theo project và model; kiểm tra hạn mức hiện tại trong Google AI Studio.
 
+### SmartDesk QuickReport — tem QR tài sản
+
+- **LAN phát triển:** Chỉ trên mạng đã được phép, cấu hình biến môi trường frontend `VITE_PUBLIC_APP_ORIGIN` bằng origin mà điện thoại truy cập được (ví dụ `http://192.168.1.20:5174`; thay IP ví dụ bằng IP LAN thực tế). Chạy frontend từ thư mục frontend bằng `npm run dev -- --host 192.168.1.20` với cùng IP. Điện thoại cần cùng mạng và truy cập được frontend. Giữ API qua proxy Vite hiện có; không cần công khai Backend hay mở firewall cho tính năng này.
+- **Production:** Đặt `VITE_PUBLIC_APP_ORIGIN=https://helpdesk.example.com` (thay bằng HTTPS origin thực tế) trước khi build frontend. Hosting phải hỗ trợ tải trực tiếp route SPA và chuyển `/api` tới Backend cùng origin. Không dùng origin có path, query, thông tin đăng nhập hoặc loopback. Khởi động lại Vite sau khi đổi cấu hình phát triển; build lại khi đổi cấu hình production.
+- Admin mở **Kho tài sản → Chi tiết → Tem QR**. Chọn **In / Lưu PDF**, đặt giấy **A4**, tỷ lệ **100%**, tắt header/footer của trình duyệt. Tem **70 × 45 mm** chỉ in nội dung tem; có thể chọn **Lưu dưới dạng PDF** trong hộp thoại.
+- Quét bằng camera điện thoại, đăng nhập tài khoản có vai trò Requester và kiểm tra tài sản điền sẵn. Người dùng phải tự xác nhận gửi Ticket. QR không cấp quyền; Backend vẫn kiểm tra tài sản khi điền sẵn và khi gửi.
+
 ## 7. Lỗi thường gặp
 
 **Không chạy được Node 24:** Kiểm tra `node --version` và PATH trong terminal. Nếu đang dùng trình quản lý nhiều phiên bản Node, chọn Node 24 cho terminal làm dự án HKDN.

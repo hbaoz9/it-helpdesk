@@ -1,0 +1,8 @@
+.iw-assignment-time {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (width >= 768px) {
+  .iw-assignment-table .ant-table-row .iw-assignment-tag-cell .ant-tag,
+  .iw-assignment-time { white-space: nowrap; }
+}

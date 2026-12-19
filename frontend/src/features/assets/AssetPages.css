@@ -1,0 +1,48 @@
+.asset-table-card, .asset-detail .ant-tabs-content-holder {
+  min-width: 0;
+}
+
+.asset-table-card .ant-table-cell {
+  white-space: nowrap;
+}
+
+.asset-identity {
+  display: grid;
+  width: 192px;
+  gap: 2px;
+}
+
+.asset-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.asset-filters > * {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.asset-editor-options, .asset-detail-section {
+  margin-block: 16px;
+}
+
+.asset-detail .ant-descriptions-item-content {
+  overflow-wrap: anywhere;
+}
+
+.asset-filters > .ant-input-search { flex: 1 1 220px; max-width: 360px; }
+.asset-table-card .sd-data-table--stacked .ant-table-cell { white-space: normal; }
+.asset-table-card .sd-data-table--stacked .asset-identity { width: auto; }
+
+.asset-history-summary { display: grid; justify-items: start; min-width: 0; }
+.asset-history-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.asset-history-summary .ant-btn { padding-inline: 0; }
+.asset-history-detail .ant-descriptions-item-content { overflow-wrap: anywhere; white-space: pre-wrap; }

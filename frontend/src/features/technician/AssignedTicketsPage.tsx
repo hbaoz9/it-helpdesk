@@ -20,10 +20,10 @@ const statuses: { value: 'ALL' | TicketStatus; label: string }[] = [
 
 const priorities: { value: 'ALL' | TicketPriority; label: string }[] = [
   { value: 'ALL', label: 'Tất cả mức ưu tiên' },
-  { value: 'P1', label: 'P1 – Critical' },
-  { value: 'P2', label: 'P2 – High' },
-  { value: 'P3', label: 'P3 – Medium' },
-  { value: 'P4', label: 'P4 – Low' },
+  { value: 'P1', label: 'P1 · Khẩn cấp' },
+  { value: 'P2', label: 'P2 · Cao' },
+  { value: 'P3', label: 'P3 · Trung bình' },
+  { value: 'P4', label: 'P4 · Thấp' },
 ];
 
 type SlaFilterValue = 'ALL' | 'ATTENTION' | SlaHealthStatus | 'UNKNOWN';
@@ -91,11 +91,13 @@ export default function AssignedTicketsPage() {
   const [tickets, setTickets] = useState<TicketRecord[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [categoryRetry, setCategoryRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const requestId = useRef(0);
 
   const initialStatus = searchParams.get('status');
@@ -133,7 +135,7 @@ export default function AssignedTicketsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [categoryRetry]);
 
   useEffect(() => {
     let active = true;
@@ -173,7 +175,7 @@ export default function AssignedTicketsPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [status, priority, slaStatus, categoryId, search]);
+  }, [status, priority, slaStatus, categoryId, search, retry]);
 
   const categoryOptions = useMemo(
     () => [
@@ -222,9 +224,6 @@ export default function AssignedTicketsPage() {
           <h1>Công việc được giao</h1>
           <p>Chỉ hiển thị các Ticket thuộc trách nhiệm xử lý của bạn.</p>
         </div>
-        <button className="tech-primary-button" type="button" onClick={() => navigate(INTERNAL_PATHS.technician)}>
-          Quay về trang chủ
-        </button>
       </div>
 
       <div className="tech-filter-card">
@@ -242,21 +241,24 @@ export default function AssignedTicketsPage() {
         </div>
       </div>
 
-      {categoryError && <Alert type="warning" showIcon message="Không tải được danh mục" description={categoryError} />}
-      {error && <Alert type="error" showIcon message="Không tải được công việc" description={error} />}
-      {loading ? <div className="tech-card" style={{ padding: 32, textAlign: 'center' }}><Spin /></div> : (
+      {categoryError && <Alert type="warning" showIcon title="Không tải được danh mục" description={categoryError}
+        action={<Button size="small" onClick={() => { setCategoryError(null); setCategoryRetry((value) => value + 1); }}>Thử lại</Button>} />}
+      {error && <Alert type="error" showIcon title={tickets.length ? 'Không tải thêm được công việc' : 'Không tải được công việc'} description={error}
+        action={!tickets.length && <Button size="small" onClick={() => setRetry((value) => value + 1)}>Thử lại</Button>} />}
+      {loading && <div className="tech-card" style={{ padding: 32, textAlign: 'center' }}><Spin aria-label="Đang tải công việc" /></div>}
+      {!loading && (!error || tickets.length > 0) && (
         <section className="tech-card">
           <div className="tech-ticket-table-wrap">
-            <table className="tech-ticket-table">
+            <table className="tech-ticket-table tech-ticket-table--assigned">
               <thead>
                 <tr>
-                  <th style={{ width: '12%' }}>Mã yêu cầu</th>
-                  <th style={{ width: '24%' }}>Nội dung</th>
-                  <th style={{ width: '8%' }}>Ưu tiên</th>
-                  <th style={{ width: '12%' }}>Trạng thái</th>
-                  <th style={{ width: '13%' }}>Người gửi</th>
-                  <th style={{ width: '23%' }}>SLA</th>
-                  <th style={{ width: '8%' }}>Thao tác</th>
+                  <th style={{ width: 135 }}>Mã yêu cầu</th>
+                  <th>Nội dung</th>
+                  <th style={{ width: 68 }}>Ưu tiên</th>
+                  <th style={{ width: 112 }}>Trạng thái</th>
+                  <th style={{ width: 112 }}>Người gửi</th>
+                  <th style={{ width: 155 }}>SLA</th>
+                  <th style={{ width: 86 }}>Thao tác</th>
                 </tr>
               </thead>
               <tbody>

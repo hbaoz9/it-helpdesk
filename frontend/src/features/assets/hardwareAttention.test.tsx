@@ -39,4 +39,20 @@ describe('asset hardware attention', () => {
     expect(missing).toContain('Chưa có cấu hình đã đồng bộ');
     expect(missing).not.toContain('Dữ liệu đã cũ');
   });
+
+  it('formats system partition capacity in GiB and distinguishes zero from missing', () => {
+    const valid = renderToStaticMarkup(<HardwareSnapshot snapshot={{ ...snapshot,
+      ramBytes: '1610612736', capacityBytes: '1000000000', freeBytes: '0',
+    }} />);
+    expect(valid).toContain('Dung lượng phân vùng Windows');
+    expect(valid).toContain('1,5 GiB');
+    expect(valid).toContain('0,93 GiB');
+    expect(valid).toContain('>0 GiB<');
+    const unavailable = renderToStaticMarkup(<HardwareSnapshot snapshot={{ ...snapshot,
+      ramBytes: null, capacityBytes: 'invalid', freeBytes: '1',
+    }} />);
+    expect(unavailable).toContain('Không có dữ liệu');
+    expect(unavailable).toContain('&lt;0,01 GiB');
+    expect(unavailable).not.toContain('NaN');
+  });
 });

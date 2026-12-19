@@ -22,6 +22,7 @@ import { CategoriesService } from '../categories/categories.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { requesterTicketAssetScope } from '../assets/ticket-asset-scope.js';
 import { ticketHardware } from '../inventory/inventory.service.js';
+import { ASSIGNABLE_CONDITIONS, recentIncidentWindow, warrantyAttention } from '../assets/asset-attention.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import type { CreateTicketDto } from './dto/create-ticket.dto.js';
 import type { TicketQueryDto } from './dto/ticket-query.dto.js';
@@ -282,7 +283,7 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
       where = { id, requesterId: user.id };
     } else if (scope === 'assigned') {
       this.requireTechnician(user);
-      where = { id, assigneeId: user.id };
+      where = this.assignedTicketWhere(user, id);
     } else if (scope === 'supervisor') {
       this.requireSupervisor(user);
       where = { id };
@@ -1687,13 +1688,67 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     return scopes.length === 1 ? scopes[0] : { OR: scopes };
   }
 
+  async getTechnicianInsight(user: AuthenticatedUser, id: string) {
+    this.requireTechnician(user);
+    const ticket = await this.prisma.ticket.findFirst({
+      where: this.assignedTicketWhere(user, id),
+      select: {
+        assetId: true, categoryId: true,
+        asset: { select: { deletedAt: true, status: true, condition: true, warrantyExpires: true } },
+      },
+    });
+    if (!ticket) throw new NotFoundException('Ticket not found');
+
+    const now = new Date();
+    const common = {
+      assigneeId: user.id,
+      type: 'INCIDENT',
+      status: { not: 'REJECTED' },
+    } satisfies Prisma.TicketWhereInput;
+    const select = { id: true, code: true, title: true, status: true, createdAt: true } as const;
+    const orderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+    const activeAsset = ticket.asset && !ticket.asset.deletedAt ? ticket.asset : null;
+    const assetScope = activeAsset && ticket.assetId ? { assetId: ticket.assetId } : null;
+    const recentScope = { ...common, ...assetScope, id: { not: id }, createdAt: recentIncidentWindow(now) };
+    const [recent, recentCount] = assetScope ? await Promise.all([
+      this.prisma.ticket.findMany({ where: recentScope, select, orderBy, take: 5 }),
+      this.prisma.ticket.count({ where: recentScope }),
+    ]) : [[], 0] as const;
+    const excluded = [id, ...recent.map((item) => item.id)];
+    const sameAsset = assetScope ? await this.prisma.ticket.findMany({
+      where: { ...common, ...assetScope, id: { notIn: excluded } },
+      select, orderBy, take: 3,
+    }) : [];
+    const other = sameAsset.length < 3 ? await this.prisma.ticket.findMany({
+      where: { ...common, categoryId: ticket.categoryId, id: { notIn: [...excluded, ...sameAsset.map((item) => item.id)] } },
+      select, orderBy, take: 3 - sameAsset.length,
+    }) : [];
+
+    return {
+      assetAttention: activeAsset ? {
+        warranty: warrantyAttention(activeAsset.warrantyExpires, now),
+        needsInspection: activeAsset.status === 'AVAILABLE' && !ASSIGNABLE_CONDITIONS.includes(activeAsset.condition),
+        recentCount,
+      } : null,
+      recent,
+      references: [
+        ...sameAsset.map((item) => ({ ...item, match: 'asset' as const })),
+        ...other.map((item) => ({ ...item, match: 'category' as const })),
+      ],
+    };
+  }
+
+  private assignedTicketWhere(user: AuthenticatedUser, id: string) {
+    return { id, assigneeId: user.id };
+  }
+
   private async assertAssignedTicket(
     ticketStore: Prisma.TransactionClient['ticket'],
     user: AuthenticatedUser,
     id: string,
   ) {
     const ticket = await ticketStore.findFirst({
-      where: { id, assigneeId: user.id },
+      where: this.assignedTicketWhere(user, id),
       select: { id: true, status: true },
     });
     if (!ticket) throw new NotFoundException('Ticket not found');

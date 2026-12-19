@@ -10,7 +10,8 @@ import { Prisma, type AssetCondition, type AssetStatus } from '../generated/pris
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { requesterTicketAssetScope } from './ticket-asset-scope.js';
-import { recentIncidentWindow, warrantyAttention, warrantyWindow } from './asset-attention.js';
+import { readAssetHistory } from './asset-history-read.js';
+import { ASSIGNABLE_CONDITIONS, recentIncidentWindow, warrantyAttention, warrantyWindow } from './asset-attention.js';
 import {
   assetDeviceLinkInclude,
   deviceEndReason,
@@ -36,7 +37,6 @@ import type {
 
 const ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ASSIGNABLE_CONDITIONS: readonly AssetCondition[] = ['NEW', 'GOOD', 'FAIR'];
 const ACTIVE_MAINTENANCE = { where: { status: 'IN_PROGRESS' as const }, select: { id: true }, take: 1 };
 
 @Injectable()
@@ -44,7 +44,7 @@ export class AssetsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async dashboard(user: AuthenticatedUser) {
-    this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
+    this.requireAnyRole(user, ['SUPERVISOR', 'ADMIN']);
     const now = new Date();
     const { start: warrantyStart, end: warrantyWindowEnd } = warrantyWindow(now);
     const [
@@ -148,6 +148,7 @@ export class AssetsService {
   }
 
   async categories(user: AuthenticatedUser) {
+    this.requireAnyRole(user, ['REQUESTER', 'SUPERVISOR', 'ADMIN']);
     const includeInactive = user.roles.includes('ADMIN');
     return this.prisma.assetCategory.findMany({
       where: includeInactive ? undefined : { active: true },
@@ -220,7 +221,7 @@ export class AssetsService {
   }
 
   async findAll(user: AuthenticatedUser, query: AssetQueryDto) {
-    this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
+    this.requireAnyRole(user, ['SUPERVISOR', 'ADMIN']);
     const where: Prisma.AssetWhereInput = {
       deletedAt: null,
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
@@ -251,7 +252,7 @@ export class AssetsService {
   }
 
   async findOne(user: AuthenticatedUser, id: string) {
-    this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
+    this.requireAnyRole(user, ['SUPERVISOR', 'ADMIN']);
     this.assertId(id);
     const asset = await this.prisma.asset.findFirst({
       where: { id, deletedAt: null },
@@ -536,7 +537,7 @@ export class AssetsService {
     user: AuthenticatedUser,
     query: AssetRecordsQueryDto,
   ) {
-    this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
+    this.requireAnyRole(user, ['SUPERVISOR', 'ADMIN']);
     const where: Prisma.AssetAssignmentWhereInput = {
       ...(query.assetId ? { assetId: query.assetId } : {}),
       ...(query.status === 'ACTIVE' ? { returnedAt: null } : {}),
@@ -866,7 +867,7 @@ export class AssetsService {
   }
 
   async maintenance(user: AuthenticatedUser, id: string) {
-    this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
+    this.requireAnyRole(user, ['SUPERVISOR', 'ADMIN']);
     this.assertId(id);
     await this.requireAsset(id);
     return this.prisma.assetMaintenance.findMany({
@@ -880,7 +881,7 @@ export class AssetsService {
     user: AuthenticatedUser,
     query: AssetRecordsQueryDto,
   ) {
-    this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
+    this.requireAnyRole(user, ['SUPERVISOR', 'ADMIN']);
     const where: Prisma.AssetMaintenanceWhereInput = {
       ...(query.assetId ? { assetId: query.assetId } : {}),
       ...(query.status &&
@@ -943,7 +944,7 @@ export class AssetsService {
     id: string,
     dto: CreateMaintenanceDto,
   ) {
-    this.requireAnyRole(user, ['TECHNICIAN', 'ADMIN']);
+    this.requireAdmin(user);
     this.assertId(id);
     return this.prisma.$transaction(async (tx) => {
       const asset = await this.lockAsset(tx, id);
@@ -983,7 +984,7 @@ export class AssetsService {
     maintenanceId: string,
     dto: UpdateMaintenanceDto,
   ) {
-    this.requireAnyRole(user, ['TECHNICIAN', 'ADMIN']);
+    this.requireAdmin(user);
     this.assertId(id);
     this.assertId(maintenanceId);
     return this.prisma.$transaction(async (tx) => {
@@ -1095,18 +1096,15 @@ export class AssetsService {
   }
 
   async history(user: AuthenticatedUser, id: string) {
-    this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
+    this.requireAnyRole(user, ['SUPERVISOR', 'ADMIN']);
     this.assertId(id);
     await this.requireAsset(id);
-    return this.prisma.assetHistory.findMany({
-      where: { assetId: id },
-      include: { actor: { select: { id: true, fullName: true } } },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    });
+    const { items } = await readAssetHistory(this.prisma, { assetId: id });
+    return items.map(({ asset: _asset, ...item }) => item);
   }
 
   async relatedTickets(user: AuthenticatedUser, id: string) {
-    this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
+    this.requireAnyRole(user, ['SUPERVISOR', 'ADMIN']);
     this.assertId(id);
     await this.requireAsset(id);
     return this.prisma.ticket.findMany({
@@ -1123,42 +1121,8 @@ export class AssetsService {
   }
 
   async historyRecords(user: AuthenticatedUser, query: AssetRecordsQueryDto) {
-    this.requireAnyRole(user, ['TECHNICIAN', 'SUPERVISOR', 'ADMIN']);
-    const where: Prisma.AssetHistoryWhereInput = {
-      ...(query.assetId ? { assetId: query.assetId } : {}),
-      ...(query.type ? { action: query.type } : {}),
-      ...(query.dateFrom || query.dateTo
-        ? {
-            createdAt: {
-              ...(query.dateFrom ? { gte: query.dateFrom } : {}),
-              ...(query.dateTo ? { lte: query.dateTo } : {}),
-            },
-          }
-        : {}),
-      ...(query.search
-        ? {
-            asset: {
-              OR: [
-                { assetTag: { contains: query.search, mode: 'insensitive' } },
-                { name: { contains: query.search, mode: 'insensitive' } },
-              ],
-            },
-          }
-        : {}),
-    };
-    const [items, total] = await Promise.all([
-      this.prisma.assetHistory.findMany({
-        where,
-        include: {
-          asset: { select: { id: true, assetTag: true, name: true } },
-          actor: { select: { id: true, fullName: true } },
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-      }),
-      this.prisma.assetHistory.count({ where }),
-    ]);
+    this.requireAnyRole(user, ['SUPERVISOR', 'ADMIN']);
+    const { items, total } = await readAssetHistory(this.prisma, query, query);
     return { items, total, page: query.page, limit: query.limit };
   }
 

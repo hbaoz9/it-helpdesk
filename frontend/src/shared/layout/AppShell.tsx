@@ -1,25 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BarChartOutlined,
   BellOutlined,
   CheckOutlined,
-  DesktopOutlined,
   DownOutlined,
   ExportOutlined,
-  FileSearchOutlined,
-  FileTextOutlined,
-  HomeOutlined,
-  LaptopOutlined,
   LogoutOutlined,
   MenuOutlined,
-  PlusCircleOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
   SettingOutlined,
   SwapOutlined,
-  TeamOutlined,
-  UnorderedListOutlined,
 } from '@ant-design/icons';
 import {
+  Alert,
   Avatar,
   Badge,
   Button,
@@ -29,7 +22,7 @@ import {
   Layout,
   Menu,
   Popover,
-  Space,
+  Spin,
   Tag,
   Typography,
   message,
@@ -53,41 +46,11 @@ import './AppShell.css';
 import AIChatWidget from '../../features/ai/AIChatWidget';
 import type { TicketAiDraft } from '../../features/requester/ticketAiDraft';
 import GlobalQuickSearch from './GlobalQuickSearch';
-import sidebarWaveBg from '../../assets/sidebar-wave.png';
+import BrandMark from './BrandMark';
+import { sidebarIcons } from './sidebarIcons';
+import { shellTokenStyle } from '../../app/designTokens';
 
 const { Sider, Header, Content } = Layout;
-const icons: Record<string, ReactNode> = {
-  '/requester': <HomeOutlined />,
-  '/requester/tickets': <FileTextOutlined />,
-  '/requester/tickets/new': <PlusCircleOutlined />,
-  '/requester/assets': <LaptopOutlined />,
-  '/technician': <HomeOutlined />,
-  '/technician/tickets': <UnorderedListOutlined />,
-  '/technician/assets/dashboard': <BarChartOutlined />,
-  '/technician/assets': <UnorderedListOutlined />,
-  '/technician/asset-maintenance': <SettingOutlined />,
-  '/technician/asset-history': <FileTextOutlined />,
-  '/supervisor': <HomeOutlined />,
-  '/supervisor/queue': <UnorderedListOutlined />,
-  '/supervisor/assignments': <TeamOutlined />,
-  '/supervisor/dashboard': <BarChartOutlined />,
-  '/supervisor/assets/dashboard': <BarChartOutlined />,
-  '/supervisor/assets': <UnorderedListOutlined />,
-  '/supervisor/assets/assignments': <TeamOutlined />,
-  '/supervisor/asset-maintenance': <SettingOutlined />,
-  '/supervisor/asset-history': <FileTextOutlined />,
-  '/admin': <TeamOutlined />,
-  '/admin/categories': <UnorderedListOutlined />,
-  '/admin/sla': <SettingOutlined />,
-  '/admin/devices': <DesktopOutlined />,
-  '/admin/audit': <FileSearchOutlined />,
-  '/admin/assets/dashboard': <BarChartOutlined />,
-  '/admin/assets': <UnorderedListOutlined />,
-  '/admin/assets/assignments': <TeamOutlined />,
-  '/admin/asset-maintenance': <SettingOutlined />,
-  '/admin/asset-history': <FileTextOutlined />,
-  '/admin/asset-categories': <SettingOutlined />,
-};
 
 const workspaceProfileLabels: Record<Workspace, string> = {
   requester: 'Requester',
@@ -96,12 +59,23 @@ const workspaceProfileLabels: Record<Workspace, string> = {
   admin: 'Administrator',
 };
 
+interface NotificationSnapshot {
+  request: { userId: string | undefined };
+  data: Awaited<ReturnType<typeof getMyNotifications>> | null;
+  failed: boolean;
+}
+
 function getInitials(fullName?: string): string {
   if (!fullName) return 'U';
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'U';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function getShellViewport() {
+  if (!window.matchMedia('(min-width: 768px)').matches) return 'mobile';
+  return window.matchMedia('(min-width: 1200px)').matches ? 'wide' : 'compact';
 }
 
 export interface RequesterAiOutletContext {
@@ -113,13 +87,14 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   const { user, logout } = useAuth();
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const [viewport, setViewport] = useState(getShellViewport);
+  const [collapsedOverride, setCollapsedOverride] = useState<boolean | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const aiChatTrigger = useRef<HTMLElement | null>(null);
   const aiDraftHandler = useRef<((draft: TicketAiDraft) => void) | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationSnapshot, setNotificationSnapshot] = useState<NotificationSnapshot | null>(null);
   const [notifTick, setNotifTick] = useState(0);
   const [requesterNavCounts, setRequesterNavCounts] = useState<{
     tickets: number | null;
@@ -128,6 +103,34 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   const [messageApi, contextHolder] = message.useMessage();
 
   const isRequester = workspace === 'requester';
+  const isMobile = viewport === 'mobile';
+  const sidebarCollapsed = collapsedOverride ?? viewport === 'compact';
+  const userId = user?.id;
+  const notificationRequest = useMemo(() => ({ userId, pathname, notifTick }), [userId, pathname, notifTick]);
+  const currentSnapshot = notificationSnapshot?.request.userId === userId ? notificationSnapshot : null;
+  const notifications = currentSnapshot?.data?.notifications ?? null;
+  const unreadCount = currentSnapshot?.data?.unreadCount ?? 0;
+  const notificationsRefreshing = Boolean(userId) && currentSnapshot?.request !== notificationRequest;
+  const notificationLoadFailed = currentSnapshot?.failed ?? false;
+  const refreshNotifications = () => setNotifTick((value) => value + 1);
+  const changeNotificationOpen = (open: boolean) => {
+    setNotifOpen(open);
+    if (open) refreshNotifications();
+  };
+
+  useEffect(() => {
+    const updateViewport = () => {
+      const nextViewport = getShellViewport();
+      setViewport(nextViewport);
+      setCollapsedOverride(null);
+      if (nextViewport !== 'mobile') setMobileOpen(false);
+    };
+    const breakpoints = [window.matchMedia('(min-width: 768px)'), window.matchMedia('(min-width: 1200px)')];
+    for (const breakpoint of breakpoints) breakpoint.addEventListener('change', updateViewport);
+    return () => {
+      for (const breakpoint of breakpoints) breakpoint.removeEventListener('change', updateViewport);
+    };
+  }, []);
 
   const openAiChat = (trigger: HTMLElement) => {
     aiChatTrigger.current = trigger;
@@ -144,13 +147,15 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
     };
   }, []);
 
-  const handleAiChatOpenChange = (open: boolean) => {
-    setAiChatOpen(open);
-    if (!open) {
-      aiChatTrigger.current?.focus();
-      aiChatTrigger.current = null;
-    }
-  };
+  const closeAiChat = useCallback((fallbackTrigger: HTMLElement | null, restoreFocus = true) => {
+    setAiChatOpen(false);
+    const trigger = aiChatTrigger.current;
+    aiChatTrigger.current = null;
+    if (!restoreFocus) return;
+    window.requestAnimationFrame(() => {
+      (trigger?.isConnected ? trigger : fallbackTrigger)?.focus({ preventScroll: true });
+    });
+  }, []);
 
   const applyAiDraft = (draft: TicketAiDraft) => {
     const handler = aiDraftHandler.current;
@@ -178,13 +183,16 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   };
   const menuItem = (item: (typeof currentMenu)[number]) => {
     const badgeCount = getRequesterBadge(item.path);
+    const Icon = sidebarIcons[item.path];
     return {
       key: item.path,
-      icon: icons[item.path],
+      icon: <Icon />,
+      title: item.label,
       label: (
         <Link
           to={item.path}
           className="smartdesk-nav-link"
+          title={item.label}
           onClick={() => setMobileOpen(false)}
         >
           <span>{item.label}</span>
@@ -207,6 +215,7 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
                 {
                   type: 'group' as const,
                   label: 'QUẢN LÝ TÀI SẢN',
+                  className: workspace === 'admin' ? 'smartdesk-admin-asset-group' : undefined,
                   children: assetMenu.map(menuItem),
                 },
               ]
@@ -243,21 +252,24 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   }, [user, isRequester, pathname]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!notificationRequest.userId) return;
     let active = true;
     getMyNotifications(false, 12)
-      .then((res) => {
-        if (!active) return;
-        setNotifications(res.notifications);
-        setUnreadCount(res.unreadCount);
+      .then((data) => {
+        if (active) setNotificationSnapshot({ request: notificationRequest, data, failed: false });
       })
       .catch(() => {
-        /* ignore notification polling errors */
+        if (!active) return;
+        setNotificationSnapshot((previous) => ({
+          request: notificationRequest,
+          data: previous && previous.request.userId === notificationRequest.userId ? previous.data : null,
+          failed: true,
+        }));
       });
     return () => {
       active = false;
     };
-  }, [user, pathname, notifTick]);
+  }, [notificationRequest]);
 
   const signOut = async () => {
     try {
@@ -274,9 +286,9 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
     if (!item.readAt) {
       try {
         await markNotificationRead(item.id);
-        setNotifTick((v) => v + 1);
+        refreshNotifications();
       } catch {
-        /* ignore */
+        messageApi.error('Không thể đánh dấu thông báo đã đọc.');
       }
     }
     setNotifOpen(false);
@@ -294,103 +306,104 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   const handleMarkAllRead = async () => {
     try {
       await markAllNotificationsRead();
-      setNotifTick((v) => v + 1);
+      refreshNotifications();
     } catch {
-      /* ignore */
+      messageApi.error('Không thể đánh dấu tất cả thông báo đã đọc.');
     }
   };
 
   const notificationContent = (
-    <div style={{ width: 340, maxHeight: 420, overflowY: 'auto' }}>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          paddingBottom: 8,
-          borderBottom: '1px solid #f1f5f9',
-          marginBottom: 8,
-        }}
-      >
+    <div className="smartdesk-notifications" style={shellTokenStyle} aria-busy={notificationsRefreshing}>
+      <div className="smartdesk-notifications-heading">
         <Typography.Text strong>
-          Thông báo hệ thống ({unreadCount} chưa đọc)
+          {notifications ? `Thông báo (${unreadCount} chưa đọc)` : 'Thông báo'}
         </Typography.Text>
         {unreadCount > 0 && (
-          <Button
-            type="link"
-            size="small"
-            icon={<CheckOutlined />}
-            onClick={() => void handleMarkAllRead()}
-          >
+          <Button type="link" size="small" icon={<CheckOutlined />} onClick={() => void handleMarkAllRead()}>
             Đọc tất cả
           </Button>
         )}
       </div>
-      {notifications.length === 0 ? (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="Chưa có thông báo nào"
+      {notificationLoadFailed && (
+        <Alert
+          showIcon
+          type={notifications ? 'warning' : 'error'}
+          title={notifications
+            ? 'Không thể cập nhật. Đang hiển thị dữ liệu đã tải trước đó.'
+            : 'Không thể tải thông báo.'}
+          action={<Button size="small" loading={notificationsRefreshing} onClick={refreshNotifications}>Thử lại</Button>}
         />
-      ) : (
-        <Space direction="vertical" size={8} style={{ width: '100%' }}>
+      )}
+      {notificationsRefreshing && (
+        <div className="smartdesk-notifications-loading" role="status">
+          <Spin size="small" /> Đang tải thông báo…
+        </div>
+      )}
+      {notifications?.length === 0 && (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có thông báo nào" />
+      )}
+      {notifications && notifications.length > 0 && (
+        <ul className="smartdesk-notification-list">
           {notifications.map((item) => (
-            <div
-              key={item.id}
-              onClick={() => void handleNotificationClick(item)}
-              style={{
-                padding: '8px 10px',
-                borderRadius: 6,
-                background: item.readAt ? '#ffffff' : '#eff6ff',
-                border: '1px solid #e2e8f0',
-                cursor: 'pointer',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  gap: 6,
-                }}
+            <li key={item.id}>
+              <button
+                type="button"
+                className={item.readAt ? 'smartdesk-notification' : 'smartdesk-notification is-unread'}
+                onClick={() => void handleNotificationClick(item)}
               >
-                <Typography.Text strong style={{ fontSize: 13 }}>
-                  {item.title}
-                </Typography.Text>
-                {!item.readAt && <Tag color="blue">Mới</Tag>}
-              </div>
-              <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
-                {item.message}
-              </div>
-              <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>
-                {new Date(item.createdAt).toLocaleString('vi-VN')}
-              </div>
-            </div>
+                <span className="smartdesk-notification-title">
+                  <strong>{item.title}</strong>
+                  {!item.readAt && <Tag color="blue">Mới</Tag>}
+                </span>
+                <span>{item.message}</span>
+                <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString('vi-VN')}</time>
+              </button>
+            </li>
           ))}
-        </Space>
+        </ul>
       )}
     </div>
   );
 
-  const sidebar = (
-    <div
-      className="smartdesk-sidebar"
-      style={{ backgroundImage: `url(${sidebarWaveBg})` }}
+  const notificationButton = (
+    <Button
+      type="text"
+      className="smartdesk-bell"
+      icon={<Badge count={unreadCount} size="small" offset={[-6, -5]}><BellOutlined /></Badge>}
+      aria-label="Thông báo hệ thống"
+      aria-expanded={notifOpen}
+      onClick={isMobile ? () => changeNotificationOpen(true) : undefined}
+    />
+  );
+
+  const handleNavigation: MenuProps['onClick'] = ({ key, domEvent }) => {
+    if (domEvent.target instanceof Element && domEvent.target.closest('a')) return;
+    setMobileOpen(false);
+    navigate(key);
+  };
+
+  const renderSidebar = (collapsed: boolean) => (
+    <nav
+      aria-label={workspaces[workspace].label}
+      className={collapsed ? 'smartdesk-sidebar is-collapsed' : 'smartdesk-sidebar'}
     >
       <Link
         className="smartdesk-brand"
+        aria-label="SmartDesk – Trang chủ workspace"
+        title={collapsed ? 'SmartDesk – Trang chủ workspace' : undefined}
         to={workspaces[workspace].path}
         onClick={() => setMobileOpen(false)}
       >
-        <span className="smartdesk-logo">S</span>
-        <span>
-          <strong>SmartDesk</strong>
-          <small>INTELLIGENT IT SUPPORT</small>
-        </span>
+        <BrandMark className="smartdesk-logo" size={32} />
+        <strong className="smartdesk-brand-name">SmartDesk</strong>
       </Link>
       <div className="smartdesk-sidebar-label">
         {workspaces[workspace].label.toUpperCase()}
       </div>
       <Menu
         mode="inline"
+        inlineCollapsed={collapsed}
+        onClick={handleNavigation}
         selectedKeys={[selected?.path ?? workspaces[workspace].path]}
         items={menuItems}
       />
@@ -399,16 +412,20 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
           <div className="smartdesk-sidebar-label">WORKSPACE KHÁC</div>
           <Menu
             mode="inline"
+            inlineCollapsed={collapsed}
+            onClick={handleNavigation}
             selectedKeys={[]}
             items={available
               .filter((key) => key !== workspace)
               .map((key) => ({
-                key,
+                key: workspaces[key].path,
+                title: workspaces[key].label,
                 icon: isRequester ? <SettingOutlined /> : <SwapOutlined />,
                 label: (
                   <Link
                     to={workspaces[key].path}
                     className="smartdesk-nav-link"
+                    title={workspaces[key].label}
                     onClick={() => setMobileOpen(false)}
                   >
                     <span>{workspaces[key].label}</span>
@@ -423,7 +440,7 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
       )}
       <div className="smartdesk-sidebar-spacer" />
       <div className="smartdesk-sidebar-profile">
-        <div className="smartdesk-sidebar-profile-avatar">
+        <div className="smartdesk-sidebar-profile-avatar" title={collapsed ? user?.fullName : undefined}>
           {getInitials(user?.fullName)}
         </div>
         <div className="smartdesk-sidebar-profile-info">
@@ -434,24 +451,25 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
           <small title={user?.email}>{user?.email}</small>
         </div>
       </div>
-    </div>
+    </nav>
   );
 
   return (
-    <Layout className={`smartdesk-shell${isRequester ? ' smartdesk-shell--requester' : ''}`}>
+    <Layout className={isRequester ? 'smartdesk-shell smartdesk-shell--requester' : 'smartdesk-shell'} style={shellTokenStyle}>
       {contextHolder}
-      <Sider width={272} className="smartdesk-sider">
-        {sidebar}
+      <Sider width={224} collapsedWidth={64} collapsed={sidebarCollapsed} className="smartdesk-sider">
+        {renderSidebar(sidebarCollapsed)}
       </Sider>
       <Drawer
-        title="SmartDesk"
+        title="Điều hướng"
         placement="left"
-        open={mobileOpen}
+        open={isMobile && mobileOpen}
         onClose={() => setMobileOpen(false)}
-        className="smartdesk-drawer"
+        rootClassName="smartdesk-drawer"
+        rootStyle={shellTokenStyle}
         size={280}
       >
-        {sidebar}
+        {renderSidebar(false)}
       </Drawer>
       <Layout className="smartdesk-main">
         <Header className="smartdesk-header">
@@ -463,35 +481,65 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
               aria-label="Mở menu"
               onClick={() => setMobileOpen(true)}
             />
+            <Button
+              className="smartdesk-collapse-toggle"
+              type="text"
+              icon={sidebarCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              aria-label={sidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+              aria-expanded={!sidebarCollapsed}
+              onClick={() => setCollapsedOverride(!sidebarCollapsed)}
+            />
+            {isMobile && (
+              <span className="smartdesk-header-logo" role="img" aria-label="SmartDesk">
+                <BrandMark size={26} />
+              </span>
+            )}
             <span className="smartdesk-breadcrumb">
-              SmartDesk / {workspaces[workspace].label} /{' '}
+              <span className="smartdesk-breadcrumb-prefix">{workspaces[workspace].label} / </span>
               <strong>{selected?.label ?? 'Chi tiết Ticket'}</strong>
             </span>
           </div>
           {workspace === 'requester' && <GlobalQuickSearch />}
           <div className="smartdesk-header-actions">
-            <Popover
-              content={notificationContent}
-              trigger="click"
-              open={notifOpen}
-              onOpenChange={(open) => {
-                setNotifOpen(open);
-                if (open) setNotifTick((v) => v + 1);
-              }}
-              placement="bottomRight"
-            >
-              <Badge count={unreadCount} size="small" offset={[-4, 4]}>
-                <Button
-                  type="text"
-                  icon={<BellOutlined />}
-                  aria-label="Thông báo hệ thống"
-                />
-              </Badge>
-            </Popover>
+            {isMobile ? (
+              <>
+                {notificationButton}
+                <Drawer
+                  title="Thông báo hệ thống"
+                  placement="right"
+                  size={360}
+                  open={notifOpen}
+                  onClose={() => changeNotificationOpen(false)}
+                  rootClassName="smartdesk-notification-drawer"
+                >
+                  {notificationContent}
+                </Drawer>
+              </>
+            ) : (
+              <Popover
+                content={notificationContent}
+                trigger="click"
+                open={notifOpen}
+                onOpenChange={changeNotificationOpen}
+                placement="bottomRight"
+              >
+                {notificationButton}
+              </Popover>
+            )}
             <Dropdown
+              trigger={['click']}
               menu={{
                 items: [
-                  { key: 'account', label: user?.email, disabled: true },
+                  {
+                    key: 'account',
+                    label: (
+                      <span className="smartdesk-account-details">
+                        <strong>{user?.fullName}</strong>
+                        <span>{user?.email}</span>
+                      </span>
+                    ),
+                    disabled: true,
+                  },
                   { type: 'divider' },
                   {
                     key: 'logout',
@@ -502,12 +550,10 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
                 ],
               }}
             >
-              <Button type="text" className="smartdesk-account">
-                <Avatar size={isRequester ? 30 : 'small'}>
-                  {user?.fullName.slice(0, 1).toUpperCase()}
-                </Avatar>
-                <span>{user?.fullName}</span>
-                {isRequester && <DownOutlined className="smartdesk-account-chevron" />}
+              <Button type="text" className="smartdesk-account" aria-label="Tài khoản" title={user?.fullName}>
+                <Avatar size={30}>{getInitials(user?.fullName)}</Avatar>
+                <span className="smartdesk-account-name">{user?.fullName}</span>
+                <DownOutlined className="smartdesk-account-chevron" />
               </Button>
             </Dropdown>
           </div>
@@ -521,7 +567,7 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
         </Content>
       </Layout>
       {isRequester && (
-        <AIChatWidget open={aiChatOpen} onOpenChange={handleAiChatOpenChange} onApplyDraft={applyAiDraft} />
+        <AIChatWidget open={aiChatOpen} onOpen={openAiChat} onClose={closeAiChat} onApplyDraft={applyAiDraft} />
       )}
     </Layout>
   );

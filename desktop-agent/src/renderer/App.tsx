@@ -12,6 +12,7 @@ import type {
   DesktopCaptureSource,
 } from '../shared/contracts';
 import { LoginView } from './components/LoginView';
+import { InventoryPanel } from './components/InventoryPanel';
 import type { DinoPose } from './components/PixelDino';
 import {
   ConnectingMonitorIcon,
@@ -584,11 +585,10 @@ export default function App() {
     w: typeof window !== 'undefined' ? window.innerWidth : 1440,
     h: typeof window !== 'undefined' ? window.innerHeight : 900,
   });
-  const [tabletWidth, setTabletWidth] = useState<number | undefined>(undefined);
+  const [inventoryPreviewHost, setInventoryPreviewHost] = useState<HTMLDivElement | null>(null);
   const [countCenterX, setCountCenterX] = useState<number | null>(null);
   const [wideDividerShiftX, setWideDividerShiftX] = useState<number>(0);
 
-  const tabletSlotRef = useRef<HTMLDivElement>(null);
   const deviceMenuRef = useRef<HTMLDivElement>(null);
   const deviceChevronRef = useRef<SVGSVGElement>(null);
   const wideAvatarRef = useRef<HTMLDivElement>(null);
@@ -620,7 +620,7 @@ export default function App() {
     id: device.id,
     name: device.osName ? `${device.label} • ${device.osName}` : device.label,
     deviceType: device.osName ?? device.label,
-    resolution: device.osName ?? 'Desktop',
+    resolution: device.osName ?? 'Chưa xác định',
     status: mapDeviceStatus(device),
   }));
   const currentUser = {
@@ -679,9 +679,9 @@ export default function App() {
       if (aExp !== bExp) return aExp - bExp;
       return Date.parse(a.requestedAt) - Date.parse(b.requestedAt);
     });
-  const tabletResolution = selectedDevice?.resolution ?? '1920 × 1080';
-  const tabletDeviceType = selectedDevice?.deviceType ?? 'Laptop';
-  const tabletDeviceStatus: DeviceTrustStatus = selectedDevice?.status ?? 'verified';
+  const tabletResolution = selectedDevice?.resolution ?? 'Chưa xác định';
+  const tabletDeviceType = selectedDevice?.deviceType ?? 'Chưa xác định';
+  const tabletDeviceStatus: DeviceTrustStatus = selectedDevice?.status ?? 'unverified';
 
   const isPortraitMobile = viewport.w < 640 && viewport.h > viewport.w;
   const isWideHeader = !isPortraitMobile && viewport.w >= 1280;
@@ -782,6 +782,10 @@ export default function App() {
         setTabletStage(1);
         setIsRemoteControlGranted(false);
         return;
+      }
+
+      if (!next.activeSession) {
+        setSelectedDeviceId(next.selectedDeviceId ?? 'all');
       }
 
       const pendingRejectId = pendingRejectRef.current?.ticketId ?? null;
@@ -932,31 +936,6 @@ export default function App() {
   }, [isDeviceMenuOpen]);
 
   useLayoutEffect(() => {
-    if (!isAuthenticated || isPortraitMobile) return;
-
-    const fitTablet = () => {
-      const slot = tabletSlotRef.current;
-      if (!slot) return;
-      const sw = slot.clientWidth;
-      const sh = slot.clientHeight;
-      if (sw <= 0 || sh <= 0) return;
-
-      const maxWByHeight = Math.floor((sh - 26) * 1.52);
-      const nextWidth = Math.max(280, Math.min(sw, maxWByHeight));
-      setTabletWidth(nextWidth);
-    };
-
-    fitTablet();
-    const ro = new ResizeObserver(fitTablet);
-    if (tabletSlotRef.current) ro.observe(tabletSlotRef.current);
-    window.addEventListener('resize', fitTablet);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener('resize', fitTablet);
-    };
-  }, [isAuthenticated, isPortraitMobile, viewport.w, viewport.h]);
-
-  useLayoutEffect(() => {
     if (!isAuthenticated) return;
 
     const updateCountAnchor = () => {
@@ -1067,9 +1046,7 @@ export default function App() {
     if (bridge) {
       const next = await bridge.login(credentials);
       applyBridgeSnapshot(next);
-      if (!next.activeSession) {
-        setSelectedDeviceId('all');
-      }
+      if (!next.activeSession) setSelectedDeviceId(next.selectedDeviceId ?? 'all');
       return;
     }
 
@@ -2222,7 +2199,7 @@ export default function App() {
     return (
       <>
         {hiddenMediaElements}
-        <div className="w-screen h-dvh overflow-hidden bg-[#F4F6FB] text-[#17243D] flex flex-col px-3.5 pt-2 pb-0">
+        <div className="w-screen h-dvh overflow-y-auto bg-[#F4F6FB] text-[#17243D] flex flex-col px-3.5 pt-2 pb-0">
           {renderEmergencyError()}
           {renderLogoutConfirmNotification()}
       {renderCloseConfirmNotification()}
@@ -2318,7 +2295,15 @@ export default function App() {
             />
           </section>
 
-          <div className="flex-1 min-h-0 flex flex-col">
+          <InventoryPanel
+            bridge={bridge}
+            deviceId={selectedDevice?.id ?? null}
+            deviceLabel={selectedDevice?.name ?? null}
+            enabled={!isSessionActive && selectedDevice?.status === 'verified'}
+            onError={setAgentError}
+          />
+
+          <div className={`flex-1 flex flex-col ${isSessionActionsVisible ? 'min-h-[180px]' : 'min-h-[106px]'}`}>
             <div
               aria-hidden={!isSessionActionsVisible}
               style={{ willChange: 'flex-grow, opacity' }}
@@ -2432,7 +2417,8 @@ export default function App() {
               </div>
 
               <div
-                className={`mt-1 rounded-lg border border-dashed border-[#8499C7]/85 bg-[#EAEFF8]/75 p-1.5 grow basis-auto min-h-0 overflow-x-hidden overflow-y-auto no-scrollbar ${
+                data-testid="ticket-queue-dashed-box"
+                className={`mt-1 rounded-lg border border-dashed border-[#8499C7]/85 bg-[#EAEFF8]/75 p-1.5 grow basis-auto min-h-0 overflow-y-auto ${
                   !isQueueInteractive || visibleRequests.length === 0
                     ? 'min-h-[40px] flex flex-col justify-center'
                     : ''
@@ -2769,49 +2755,52 @@ export default function App() {
           )}
 
           <div className="flex-1 min-h-0 grid grid-cols-[1.62fr_1fr] items-stretch">
-            <section
-              ref={tabletSlotRef}
-              className="min-h-0 min-w-0 py-3 lg:py-3.5 pr-4 sm:pr-6 lg:pr-8 flex items-center justify-center"
-              aria-label="SmartDesk Tablet Interface"
-            >
-              <div style={{ width: tabletWidth ? `${tabletWidth}px` : '100%' }} className="max-w-full">
-                <TabletShowcase
-                  dinoPose={dinoPose}
-                  tabletStage={tabletStage}
-                  endSequencePhase={endSequencePhase}
-                  endSequenceFromStage={endSequenceFromStage}
-                  isScreenPickerOpen={isScreenPickerOpen}
-                  selectedShareSource={selectedShareSource}
-                  activeTicket={activeTicketSummary}
-                  endingTicket={endingTicketSummary}
-                  notification={tabletNotification}
-                  onDismissNotification={() => setTabletNotification(null)}
-                  onAllowControl={handleAllowControl}
-                  onDenyControl={handleDenyControl}
-                  onStopControl={handleStopControl}
-                  onDeclineStopControl={handleDeclineStopControl}
-                  onConfirmEndSession={handleConfirmEndSession}
-                  onOpenScreenPicker={handleOpenScreenPicker}
-                  onCloseScreenPicker={() => setIsScreenPickerOpen(false)}
-                  onSelectShareSource={handleSelectShareSource}
-                  displaySources={displaySources ?? []}
-                  isDisplayLoading={isDisplayLoading}
-                  onSelectDisplaySource={handleSelectDisplaySource}
-                  localStream={localStream}
-                  onToggleSharePause={handleToggleSharePause}
-                  resolution={tabletResolution}
-                  deviceType={tabletDeviceType}
-                  deviceStatus={tabletDeviceStatus}
-                  isDeviceSelected={isDeviceSelected}
-                  isHudControlsHidden={isHudControlsHidden}
-                  onToggleHudControls={setIsHudControlsHidden}
-                />
-              </div>
-            </section>
+            <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto">
+              <section
+                className="flex flex-1 min-h-32 min-w-0 items-center justify-center py-3 lg:py-3.5 pr-4 sm:pr-6 lg:pr-8 [container-type:size]"
+                aria-label="SmartDesk Tablet Interface"
+              >
+                {/* Fit the 1.52:1 screen in the space left by the preview, allowing for the frame. */}
+                <div className="w-full max-w-[calc((100cqh-24px)*1.52)]">
+                  <TabletShowcase
+                    dinoPose={dinoPose}
+                    tabletStage={tabletStage}
+                    endSequencePhase={endSequencePhase}
+                    endSequenceFromStage={endSequenceFromStage}
+                    isScreenPickerOpen={isScreenPickerOpen}
+                    selectedShareSource={selectedShareSource}
+                    activeTicket={activeTicketSummary}
+                    endingTicket={endingTicketSummary}
+                    notification={tabletNotification}
+                    onDismissNotification={() => setTabletNotification(null)}
+                    onAllowControl={handleAllowControl}
+                    onDenyControl={handleDenyControl}
+                    onStopControl={handleStopControl}
+                    onDeclineStopControl={handleDeclineStopControl}
+                    onConfirmEndSession={handleConfirmEndSession}
+                    onOpenScreenPicker={handleOpenScreenPicker}
+                    onCloseScreenPicker={() => setIsScreenPickerOpen(false)}
+                    onSelectShareSource={handleSelectShareSource}
+                    displaySources={displaySources ?? []}
+                    isDisplayLoading={isDisplayLoading}
+                    onSelectDisplaySource={handleSelectDisplaySource}
+                    localStream={localStream}
+                    onToggleSharePause={handleToggleSharePause}
+                    resolution={tabletResolution}
+                    deviceType={tabletDeviceType}
+                    deviceStatus={tabletDeviceStatus}
+                    isDeviceSelected={isDeviceSelected}
+                    isHudControlsHidden={isHudControlsHidden}
+                    onToggleHudControls={setIsHudControlsHidden}
+                  />
+                </div>
+              </section>
+              <div ref={setInventoryPreviewHost} className="shrink-0 pr-4 sm:pr-6 lg:pr-8 empty:hidden" />
+            </div>
 
             <aside
               data-testid="right-sidebar"
-              className="relative h-full min-h-0 min-w-0 pl-4 sm:pl-6 lg:pl-8 xl:pl-5 flex flex-col"
+              className="relative h-full min-h-0 min-w-0 pl-4 sm:pl-6 lg:pl-8 xl:pl-5 flex flex-col [@media(max-height:560px)]:overflow-y-auto"
               aria-label="System Specifications and Controls"
             >
               <span
@@ -2903,10 +2892,19 @@ export default function App() {
                 </section>
               </div>
 
+              <InventoryPanel
+                bridge={bridge}
+                deviceId={selectedDevice?.id ?? null}
+                deviceLabel={selectedDevice?.name ?? null}
+                enabled={!isSessionActive && selectedDevice?.status === 'verified'}
+                onError={setAgentError}
+                previewHost={inventoryPreviewHost}
+              />
+
               <section
                 data-testid="section-ticket-queue"
                 style={{ willChange: 'flex-grow, opacity' }}
-                className={`min-h-0 basis-auto flex flex-col border-b border-[#B4BDDE]/70 pb-3 lg:pb-3.5 xl:pb-4 transition-[flex-grow,opacity,padding-top] duration-[480ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`min-h-[106px] basis-auto flex flex-col border-b border-[#B4BDDE]/70 pb-3 lg:pb-3.5 xl:pb-4 transition-[flex-grow,opacity,padding-top] duration-[480ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   isSessionActionsVisible
                     ? 'grow-0 pt-3 lg:pt-3.5 xl:pt-4'
                     : 'grow pt-[17px] lg:pt-[19px] xl:pt-[22px]'
@@ -2937,7 +2935,7 @@ export default function App() {
                   className={`mt-1 rounded-lg border border-dashed border-[#8499C7]/85 bg-[#EAEFF8]/75 p-2 xl:p-2.5 grow basis-auto min-h-0 ${
                     viewport.h >= 780 && visibleRequests.length <= 4
                       ? 'overflow-visible'
-                      : 'overflow-x-hidden overflow-y-auto no-scrollbar'
+                      : 'overflow-y-auto'
                   } ${
                     !isQueueInteractive || visibleRequests.length === 0
                       ? 'min-h-[64px] flex flex-col justify-center'

@@ -1,5 +1,6 @@
+import { RoleBanner, WorkspaceStat } from '../../shared/components/RoleWorkspace';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Spin } from 'antd';
+import { Alert, Spin } from 'antd';
 import {
   CheckOutlined,
   ClockCircleOutlined,
@@ -8,7 +9,6 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { getTechnicianSummary, getTickets } from '../../shared/api/tickets';
 import type { TechnicianTicketSummary, TicketRecord } from '../../shared/api/types';
-import { useAuth } from '../../shared/auth/useAuth';
 import { INTERNAL_PATHS } from '../../layouts/internalPaths';
 import './TechnicianWorkspace.css';
 
@@ -106,7 +106,6 @@ function getSlaAlert(ticket: TicketRecord, now: number) {
 
 export default function TechnicianHomePage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
   const [tickets, setTickets] = useState<TicketRecord[]>([]);
   const [summary, setSummary] = useState<TechnicianTicketSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -243,7 +242,7 @@ export default function TechnicianHomePage() {
     ...(summary?.requesterReplies
       ? [{
           key: 'requester-replies',
-          title: 'Requester đã gửi phản hồi',
+          title: 'Người gửi đã phản hồi',
           detail: `${summary.requesterReplies} Ticket đã tiếp tục xử lý sau phản hồi bổ sung.`,
           action: 'Xem Ticket đang xử lý',
           onClick: () => navigate(`${INTERNAL_PATHS.technicianTickets}?status=IN_PROGRESS`),
@@ -252,7 +251,7 @@ export default function TechnicianHomePage() {
     ...(summary?.waitingRequester
       ? [{
           key: 'waiting-requester',
-          title: 'Đang chờ thông tin từ Requester',
+          title: 'Đang chờ thông tin từ người gửi',
           detail: `${summary.waitingRequester} Ticket cần theo dõi phản hồi từ người gửi.`,
           action: 'Xem Ticket chờ phản hồi',
           onClick: () => navigate(`${INTERNAL_PATHS.technicianTickets}?status=WAITING_REQUESTER`),
@@ -271,45 +270,24 @@ export default function TechnicianHomePage() {
       ? [{
           key: 'resolution',
           title: 'Nhớ ghi giải pháp trước khi giải quyết',
-          detail: `${summary.inProgress} Ticket đang xử lý cần ghi kết quả trước khi chuyển sang RESOLVED.`,
+          detail: `${summary.inProgress} Ticket đang xử lý cần ghi kết quả trước khi đánh dấu đã giải quyết.`,
           action: 'Xem Ticket đang xử lý',
           onClick: () => navigate(`${INTERNAL_PATHS.technicianTickets}?status=IN_PROGRESS`),
         }]
       : []),
   ];
 
-  if (loading) return <div className="tech-page"><Spin size="large" /></div>;
+  if (loading) return <main className="tech-page"><RoleBanner title="Không gian kỹ thuật" description="Tiếp nhận và xử lý các yêu cầu được phân công." /><Spin size="large" aria-label="Đang tải công việc" /></main>;
 
   return (
     <main className="tech-page">
       {error && <Alert type="error" showIcon message="Không tải được dữ liệu" description={error} />}
-      <div className="tech-page-heading">
-        <div>
-          <span className="tech-eyebrow">TECHNICIAN / WORKSPACE</span>
-          <h1>Xin chào, {user?.fullName ?? 'Kỹ thuật viên'} 👋</h1>
-          <p>Các yêu cầu IT đang được phân công cho bạn.</p>
-        </div>
-        <Button className="tech-primary-button" onClick={() => navigate(INTERNAL_PATHS.technicianTickets)}>
-          Mở danh sách công việc →
-        </Button>
-      </div>
-
-      <section className="tech-stat-grid" aria-label="Thống kê công việc">
+      <RoleBanner title="Không gian kỹ thuật" description="Tiếp nhận và xử lý các yêu cầu được phân công." />
+      <section className="role-stats role-stat-section" aria-label="Thống kê công việc">
         {stats.map((stat) => (
-          <button
-            type="button"
-            className={`tech-stat-card ${stat.value > 0 ? stat.tone : ''}`}
-            key={stat.label}
-            onClick={stat.onClick}
-            aria-label={`Xem danh sách: ${stat.label}`}
-          >
-            <div className="tech-stat-top">
-              <span>{stat.label}</span>
-              <span className="tech-stat-icon">{stat.icon}</span>
-            </div>
-            <div className="tech-stat-value">{String(stat.value).padStart(2, '0')}</div>
-            <span className="tech-stat-caption">{stat.caption}</span>
-          </button>
+          <WorkspaceStat key={stat.label} label={stat.label} value={error ? '—' : stat.value}
+            detail={stat.caption} icon={stat.icon} tone={stat.tone === 'is-waiting' ? 'attention' : undefined}
+            onClick={stat.onClick} />
         ))}
       </section>
 
@@ -323,12 +301,12 @@ export default function TechnicianHomePage() {
             <table className="tech-ticket-table">
               <thead>
                 <tr>
-                  <th style={{ width: '16%' }}>Mã yêu cầu</th>
-                  <th style={{ width: '36%' }}>Nội dung</th>
-                  <th style={{ width: '10%' }}>Ưu tiên</th>
-                  <th style={{ width: '16%' }}>Trạng thái</th>
-                  <th style={{ width: '14%' }}>Người gửi</th>
-                  <th style={{ width: '8%' }}>Thao tác</th>
+                  <th style={{ width: 135 }}>Mã yêu cầu</th>
+                  <th>Nội dung</th>
+                  <th style={{ width: 68 }}>Ưu tiên</th>
+                  <th style={{ width: 112 }}>Trạng thái</th>
+                  <th style={{ width: 104 }}>Người gửi</th>
+                  <th style={{ width: 84 }}>Thao tác</th>
                 </tr>
               </thead>
               <tbody>

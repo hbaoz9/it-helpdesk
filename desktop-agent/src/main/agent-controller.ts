@@ -1,5 +1,6 @@
 import type { Session } from 'electron';
 import { AgentApiClient, AgentApiError } from './agent-api.js';
+import { InventoryOperationError } from '../shared/inventory-errors.js';
 import { RemoteInputExecutor } from './remote-input-executor.js';
 import { InventoryPreviewSession } from './inventory-preview.js';
 import type {
@@ -153,6 +154,22 @@ export class AgentController {
       }
     }
 
+    if (api && this.activeSession) {
+      try {
+        await api.cancelSession(
+          this.activeSession.id,
+          'Requester logged out of SmartDesk Remote Agent',
+        );
+      } catch (error) {
+        cleanupError = cleanupError
+          ? new AggregateError(
+              [cleanupError, error],
+              'Không thể kết thúc phiên trước khi đăng xuất.',
+            )
+          : error;
+      }
+    }
+
     this.clearPollTimer();
     this.api = null;
     this.user = null;
@@ -199,8 +216,21 @@ export class AgentController {
     }
 
     const api = this.api;
+    const session = this.activeSession;
+    if (api && session) {
+      try {
+        await api.cancelSession(
+          session.id,
+          'Requester closed SmartDesk Remote Agent',
+        );
+      } catch (error) {
+        this.error = this.errorMessage(error);
+      }
+    }
     this.clearPollTimer();
     this.api = null;
+    this.activeSession = null;
+    this.liveState = null;
     if (api) {
       try {
         await api.logout();
@@ -233,17 +263,27 @@ export class AgentController {
   }
 
   prepareInventory(deviceId: string, includeHostname: boolean) {
-    this.assertSelectedVerifiedDevice(deviceId);
-    return this.inventory.prepare(this.requireApi(), deviceId, includeHostname);
+    return this.inventory.prepare(this.requireInventoryApi(deviceId), deviceId, includeHostname);
   }
 
   submitInventory(deviceId: string, previewId: string, includeHostname: boolean) {
-    this.assertSelectedVerifiedDevice(deviceId);
-    return this.inventory.submit(this.requireApi(), deviceId, previewId, includeHostname);
+    return this.inventory.submit(this.requireInventoryApi(deviceId), deviceId, previewId, includeHostname);
   }
 
   discardInventory() {
     this.inventory.discard();
+  }
+
+  private requireInventoryApi(deviceId: string): AgentApiClient {
+    if (!this.api || !this.user) throw new InventoryOperationError('SESSION_EXPIRED');
+    try {
+      this.assertSelectedVerifiedDevice(deviceId);
+    } catch {
+      const device = this.devices.find((item) => item.id === deviceId);
+      const unverified = device && device.verificationStatus !== 'VERIFIED';
+      throw new InventoryOperationError(unverified ? 'DEVICE_UNVERIFIED' : 'DEVICE_UNAVAILABLE');
+    }
+    return this.api;
   }
 
   async approveSession(sessionId: string): Promise<AgentSnapshot> {

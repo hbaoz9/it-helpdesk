@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { HardwareSnapshot } from '../assets/HardwareSnapshot';
+import TechnicianInsight from './TechnicianInsight';
 import { Alert, Button, Descriptions, Input, Spin, Tag, Timeline, Typography } from 'antd';
 import { CheckOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -109,10 +109,10 @@ export default function TicketDetailPage() {
 
   if (error || !ticket) {
     return (
-      <main className="tech-page">
+      <main className="tech-page tech-ticket-detail">
         <div className="tech-card" style={{ padding: 24 }}>
           <h2>Không tải được Ticket</h2>
-          <p>{error ?? 'Ticket không tồn tại hoặc không được phân công cho bạn.'}</p>
+          <p>{error === 'Ticket not found' ? 'Không tìm thấy yêu cầu hoặc yêu cầu không được giao cho bạn.' : error ?? 'Không tìm thấy yêu cầu hoặc yêu cầu không được giao cho bạn.'}</p>
           <div className="tech-detail-actions">
             <Button icon={<ReloadOutlined />} onClick={() => setRevision((value) => value + 1)}>
               Làm mới
@@ -150,11 +150,10 @@ export default function TicketDetailPage() {
       {actionError && <Alert type="error" showIcon message="Thao tác chưa hoàn tất" description={actionError} style={{ marginBottom: 16 }} />}
 
       <div className="tech-detail-title-row">
-        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16 }}>
+        <div className="tech-detail-heading">
           <div>
-            <span className="tech-eyebrow">KỸ THUẬT VIÊN / XỬ LÝ TICKET</span>
-            <h1>Xử lý {ticket.code}</h1>
-            <p>{ticket.title}</p>
+            <Typography.Text type="secondary">{ticket.code}</Typography.Text>
+            <h1>{ticket.title}</h1>
           </div>
           <div className="tech-detail-actions">
             <Button icon={<ReloadOutlined />} onClick={() => setRevision((value) => value + 1)}>
@@ -169,21 +168,8 @@ export default function TicketDetailPage() {
 
       <div className="tech-detail-grid">
         <div>
-          <section className="tech-card tech-progress-card">
-            <header className="tech-card-header" style={{ margin: '-18px -18px 12px', padding: '18px' }}>
-              <h2>Nội dung cần xử lý</h2>
-              <span className={`tech-badge tech-badge-${ticket.priority.toLowerCase()}`}>{ticket.priority}</span>
-            </header>
-            <div className="tech-progress-grid">
-              <div className="tech-progress-item"><span className="tech-progress-check"><CheckOutlined /></span><div>Người gửi<strong><small>{ticket.requester.fullName}</small></strong></div></div>
-              <div className="tech-progress-item"><span className="tech-progress-check"><CheckOutlined /></span><div>Người phụ trách<strong><small>{ticket.assignee?.fullName ?? 'Chưa phân công'}</small></strong></div></div>
-              <div className="tech-progress-item"><span className="tech-progress-check"><CheckOutlined /></span><div>Danh mục<strong><small>{ticket.category.name}</small></strong></div></div>
-              <div className="tech-progress-item"><span className="tech-progress-check"><CheckOutlined /></span><div>Trạng thái<strong><small>{statusMeta.label}</small></strong></div></div>
-            </div>
-          </section>
-
           <section className="tech-card" style={{ marginBottom: 16, padding: 18 }}>
-            <h2 style={{ margin: '0 0 10px', fontSize: 16 }}>Báo cáo từ người gửi</h2>
+            <h2 style={{ margin: '0 0 10px', fontSize: 16 }}>Mô tả sự cố</h2>
             <p style={{ margin: 0, color: '#64748b', lineHeight: 1.7 }}>{ticket.description}</p>
             {ticket.requester.email && <p style={{ margin: '12px 0 0', color: '#94a3b8', fontSize: 12 }}>Email: {ticket.requester.email}</p>}
             {ticket.resolutionNote && (
@@ -196,6 +182,19 @@ export default function TicketDetailPage() {
                 style={{ marginTop: 14 }}
               />
             )}
+          </section>
+
+          <section className="tech-card tech-progress-card">
+            <header className="tech-card-header" style={{ margin: '-18px -18px 12px', padding: '18px' }}>
+              <h2>Thông tin xử lý</h2>
+              <span className={`tech-badge tech-badge-${ticket.priority.toLowerCase()}`}>{ticket.priority}</span>
+            </header>
+            <div className="tech-progress-grid">
+              <div className="tech-progress-item"><span className="tech-progress-check"><CheckOutlined /></span><div>Người gửi<strong><small>{ticket.requester.fullName}</small></strong></div></div>
+              <div className="tech-progress-item"><span className="tech-progress-check"><CheckOutlined /></span><div>Người phụ trách<strong><small>{ticket.assignee?.fullName ?? 'Chưa phân công'}</small></strong></div></div>
+              <div className="tech-progress-item"><span className="tech-progress-check"><CheckOutlined /></span><div>Danh mục<strong><small>{ticket.category.name}</small></strong></div></div>
+              <div className="tech-progress-item"><span className="tech-progress-check"><CheckOutlined /></span><div>Trạng thái<strong><small>{statusMeta.label}</small></strong></div></div>
+            </div>
           </section>
 
           <section className="tech-card tech-sla-card" aria-label="Thời hạn SLA">
@@ -238,19 +237,7 @@ export default function TicketDetailPage() {
             </div>
           </section>
 
-          {ticket.asset && <section className="tech-card" style={{ marginBottom: 16, padding: 18 }}>
-            <h2 style={{ margin: '0 0 12px', fontSize: 16 }}>Tài sản liên quan</h2>
-            <Descriptions bordered column={1} size="small">
-              <Descriptions.Item label="Tài sản">{ticket.asset.assetTag} · {ticket.asset.name}</Descriptions.Item>
-              <Descriptions.Item label="Danh mục">{ticket.asset.category.name}</Descriptions.Item>
-              <Descriptions.Item label="Vị trí">{ticket.asset.location || '—'}</Descriptions.Item>
-              <Descriptions.Item label="Trạng thái">{ticket.asset.status.replaceAll('_', ' ')}</Descriptions.Item>
-              {(ticket.asset.manufacturer || ticket.asset.model) && <Descriptions.Item label="Hãng / Model (IT)">
-                {[ticket.asset.manufacturer, ticket.asset.model].filter(Boolean).join(' / ')}
-              </Descriptions.Item>}
-            </Descriptions>
-            <HardwareSnapshot snapshot={ticket.asset.hardware ?? null} />
-          </section>}
+          <TechnicianInsight key={ticket.id} ticket={ticket} />
 
           <div style={{ marginBottom: 16 }}>
             <TicketRemoteSupportPanel
@@ -265,7 +252,6 @@ export default function TicketDetailPage() {
             <section className="tech-card" style={{ padding: 18 }}>
               <header className="tech-card-header" style={{ margin: '-18px -18px 16px', padding: '18px' }}>
                 <h2>Trao đổi và ghi chú</h2>
-                <span style={{ color: '#94a3b8', fontSize: 12 }}>Public / Internal</span>
               </header>
               <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>Trao đổi công khai</h3>
               <div className="tech-public-alert">Gửi thông tin, cập nhật hoặc câu hỏi công khai cho người yêu cầu.</div>
@@ -285,12 +271,12 @@ export default function TicketDetailPage() {
             <h3>Thao tác nghiệp vụ</h3>
             {ticket.status === 'ASSIGNED' && (
               <>
-                <div className="tech-public-alert">Ticket đã được phân công. Hãy bắt đầu xử lý để chuyển sang trạng thái đang xử lý.</div>
+                <div className="tech-public-alert">Yêu cầu đã được giao cho bạn.</div>
                 <button className="tech-primary-button" type="button" disabled={busy} onClick={() => void runAction(() => startAssignedTicket(ticket.id, ticket.version))}>Bắt đầu xử lý</button>
               </>
             )}
             {ticket.status === 'WAITING_REQUESTER' && (
-              <div className="tech-public-alert">Ticket đang chờ phản hồi từ người gửi. Khi người gửi phản hồi, hệ thống sẽ tự chuyển Ticket về đang xử lý.</div>
+              <div className="tech-public-alert">Khi người gửi phản hồi, yêu cầu sẽ trở lại trạng thái đang xử lý.</div>
             )}
             {canWork && (
               <>
@@ -309,7 +295,7 @@ export default function TicketDetailPage() {
                 <button className="tech-primary-button" type="button" disabled={busy || !resolution.trim()} onClick={() => void runAction(() => resolveAssignedTicket(ticket.id, resolution.trim(), ticket.version), () => setResolution(''))}>Đánh dấu đã giải quyết</button>
               </>
             )}
-            {ticket.status === 'RESOLVED' && <Alert type="success" showIcon message="Ticket đã chuyển sang RESOLVED" />}
+            {ticket.status === 'RESOLVED' && <Alert type="success" showIcon message="Yêu cầu đã được đánh dấu là đã giải quyết" />}
           </section>
 
           <section className="tech-card tech-history-card">

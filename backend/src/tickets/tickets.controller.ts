@@ -199,6 +199,12 @@ export class TicketsController {
   }
 
   @Roles('TECHNICIAN')
+  @Get(':id/technician-insight')
+  getTechnicianInsight(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
+    return this.ticketsService.getTechnicianInsight(request.user, id);
+  }
+
+  @Roles('TECHNICIAN')
   @Post(':id/start')
   startAssignedTicket(
     @Req() request: AuthenticatedRequest,

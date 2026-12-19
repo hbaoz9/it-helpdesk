@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Empty,
+  Flex,
   Form,
   Input,
   Modal,
@@ -33,6 +34,7 @@ import type {
 } from '../../shared/api/types';
 import WebLiveRemoteConsole from './WebLiveRemoteConsole';
 import { getRemoteSessionTransitionBlockReason } from './remoteTicketStatus';
+import './TicketRemoteSupportPanel.css';
 
 interface Props {
   ticketId: string;
@@ -210,14 +212,15 @@ export default function TicketRemoteSupportPanel({
 
         {mode === 'requester' && (
           <>
-            <Space wrap>
+            <Flex wrap gap="small" className="ticket-remote-device-controls">
               <Button onClick={() => setDeviceModalOpen(true)}>
                 Đăng ký thiết bị
               </Button>
               {!active && canSetPreferredDevice && verified.length > 0 && (
                 <>
                   <Select
-                    style={{ minWidth: 220 }}
+                    classNames={{ popup: { root: 'ticket-remote-device-options' } }}
+                    virtual={false}
                     value={selectedVerifiedDeviceId}
                     onChange={setDeviceId}
                     options={verified.map((device) => ({
@@ -242,7 +245,7 @@ export default function TicketRemoteSupportPanel({
                   </Button>
                 </>
               )}
-            </Space>
+            </Flex>
             {context.requesterDevices.length === 0 && (
               <Empty description="Chưa có thiết bị. Đăng ký thiết bị để bắt đầu hỗ trợ từ xa." />
             )}
@@ -279,9 +282,10 @@ export default function TicketRemoteSupportPanel({
           <Alert type="info" showIcon message={transitionBlockReason} />
         )}
         {mode === 'technician' && !active && !transitionBlockReason && (
-          <Space wrap>
+          <Flex wrap gap="small" className="ticket-remote-device-controls">
             <Select
-              style={{ minWidth: 240 }}
+              classNames={{ popup: { root: 'ticket-remote-device-options' } }}
+              virtual={false}
               placeholder="Chọn thiết bị đã xác minh"
               value={selectedVerifiedDeviceId}
               onChange={setDeviceId}
@@ -309,7 +313,7 @@ export default function TicketRemoteSupportPanel({
             >
               Gửi yêu cầu hỗ trợ
             </Button>
-          </Space>
+          </Flex>
         )}
         {mode === 'technician' && !active && verified.length === 0 && (
           <Alert

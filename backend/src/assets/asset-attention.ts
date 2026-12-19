@@ -1,4 +1,7 @@
+import type { AssetCondition } from '../generated/prisma/client.js';
+
 const RECENT_INCIDENT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+export const ASSIGNABLE_CONDITIONS: readonly AssetCondition[] = ['NEW', 'GOOD', 'FAIR'];
 
 export function recentIncidentWindow(now: Date) {
   return { gte: new Date(now.getTime() - RECENT_INCIDENT_WINDOW_MS), lte: now };

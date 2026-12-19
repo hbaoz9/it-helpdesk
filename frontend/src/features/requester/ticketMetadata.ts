@@ -57,19 +57,19 @@ export const PRIORITY_METADATA: Record<
   }
 > = {
   P1: {
-    label: 'P1 – Critical',
+    label: 'P1 · Khẩn cấp',
     color: 'red',
   },
   P2: {
-    label: 'P2 – High',
+    label: 'P2 · Cao',
     color: 'volcano',
   },
   P3: {
-    label: 'P3 – Medium',
+    label: 'P3 · Trung bình',
     color: 'gold',
   },
   P4: {
-    label: 'P4 – Low',
+    label: 'P4 · Thấp',
     color: 'green',
   },
 };

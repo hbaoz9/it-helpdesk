@@ -1,6 +1,7 @@
+import DataTable from '../../shared/components/DataTable';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Card, Col, Empty, Input, Row, Select, Space, Spin, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Empty, Input, Row, Select, Space, Spin, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { getRequesterTicketCount, getTickets } from '../../shared/api/tickets';
 import type { TicketPriority, TicketRecord, TicketStatus } from '../../shared/api/types';
@@ -87,19 +88,19 @@ export default function MyTicketsPage() {
   }, [searchParams, navigate, user?.id]);
 
   const columns: ColumnsType<TicketRecord> = [
-    { title: 'Mã yêu cầu', dataIndex: 'code', width: 150,
+    { title: 'Mã yêu cầu', dataIndex: 'code', width: 133,
       render: (code: string) => <Typography.Text strong className="requester-code">{code}</Typography.Text> },
-    { title: 'Nội dung', dataIndex: 'title',
+    { title: 'Nội dung', dataIndex: 'title', className: 'sd-table-main-cell',
       render: (title: string, ticket) => <div><Typography.Text strong>{title}</Typography.Text><br /><Typography.Text type="secondary">{ticket.category.name}</Typography.Text></div> },
-    { title: 'Ưu tiên', dataIndex: 'priority', width: 130,
+    { title: 'Ưu tiên', dataIndex: 'priority', width: 100,
       render: (value: TicketPriority) => <Tag color={PRIORITY_METADATA[value].color}>{PRIORITY_METADATA[value].label}</Tag> },
-    { title: 'Trạng thái', dataIndex: 'status', width: 200,
+    { title: 'Trạng thái', dataIndex: 'status', width: 122,
       render: (value: TicketStatus) => <Tag color={STATUS_METADATA[value].color}>{STATUS_METADATA[value].label}</Tag> },
-    { title: 'Người xử lý', key: 'assignee', width: 160, responsive: ['lg'],
+    { title: 'Người xử lý', key: 'assignee', width: 125, responsive: ['lg'],
       render: (_, ticket) => ticket.assignee?.fullName ?? 'Chưa phân công' },
     { title: 'Ngày tạo', dataIndex: 'createdAt', width: 160, responsive: ['md'],
       render: (value: string) => new Date(value).toLocaleString('vi-VN') },
-    { title: 'Thao tác', key: 'action', width: 120,
+    { title: 'Thao tác', key: 'action', fixed: 'right', width: 103,
       render: (_, ticket) => <Button type="link" onClick={() => navigate(`/requester/tickets/${ticket.id}`)}>Xem chi tiết</Button> },
   ];
 
@@ -116,11 +117,11 @@ export default function MyTicketsPage() {
       </Row>
       {error && <Alert showIcon type="error" title="Không tải được yêu cầu" description={error} action={<Button onClick={() => { setLoading(true); setRetry((value) => value + 1); }}>Thử lại</Button>} />}
       {loading ? <div className="requester-loading"><Spin /></div> : !error && <>
-        <Table<TicketRecord> rowKey="id" columns={columns} dataSource={tickets} pagination={false} scroll={{ x: 860 }}
+        <DataTable<TicketRecord> rowKey="id" columns={columns} dataSource={tickets} pagination={false} scroll={{ x: 890 }}
           locale={{ emptyText: <Empty description="Chưa có yêu cầu phù hợp."><Button type="primary" onClick={() => navigate('/requester/tickets/new')}>Tạo yêu cầu</Button></Empty> }} />
         <div className="requester-pager">
           <Typography.Text type="secondary">{total} yêu cầu · Trang {page}</Typography.Text>
-          <Space><Button disabled={page === 1} onClick={() => { setLoading(true); setPage((value) => value - 1); }}>Trước</Button><Button disabled={page * PAGE_SIZE >= total} onClick={() => { setLoading(true); setPage((value) => value + 1); }}>Tiếp</Button></Space>
+          {(total > PAGE_SIZE || page > 1) && <Space><Button disabled={page === 1} onClick={() => { setLoading(true); setPage((value) => value - 1); }}>Trước</Button><Button disabled={page * PAGE_SIZE >= total} onClick={() => { setLoading(true); setPage((value) => value + 1); }}>Tiếp</Button></Space>}
         </div>
       </>}
     </Card>

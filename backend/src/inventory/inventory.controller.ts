@@ -26,7 +26,7 @@ export class InventoryController {
     return this.inventory.submit(request.user, inventoryId(id), snapshotInput(body));
   }
 
-  @Roles('REQUESTER', 'TECHNICIAN', 'SUPERVISOR', 'ADMIN')
+  @Roles('REQUESTER', 'SUPERVISOR', 'ADMIN')
   @Get('assets/:assetId/snapshot')
   forAsset(@Req() request: AuthenticatedRequest, @Param('assetId') id: string) {
     this.requireSecureTransport(request);

@@ -1,3 +1,4 @@
+import { assetStatusLabels } from '../assets/assetStatusLabels';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Col, Form, Input, Modal, Row, Select, Space, Typography, message } from 'antd';
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
@@ -10,6 +11,7 @@ import type {
 } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/useAuth';
 import { searchAssetsForTicket } from '../../shared/api/assets';
+import { reportAssetId } from '../assets/quickReport';
 import { ApiError } from '../../shared/api/client';
 import type { RequesterAiOutletContext } from '../../shared/layout/AppShell';
 import { getTicketAiDraftChanges, type TicketAiDraft } from './ticketAiDraft';
@@ -77,11 +79,13 @@ export default function CreateTicketPage() {
   const [assetSearch, setAssetSearch] = useState('');
   const [assetLoading, setAssetLoading] = useState(true);
   const [assetError, setAssetError] = useState<string | null>(null);
-  const [prefilledAssetId] = useState(() => new URLSearchParams(location.search).get('assetId')?.toLowerCase());
+  const [prefilledAssetId] = useState(() => reportAssetId(location.search, 'assetId'));
   const [validatingAsset, setValidatingAsset] = useState(Boolean(prefilledAssetId));
   const [selectedAsset, setSelectedAsset] = useState<AssetTicketSearchRecord | null>(null);
   const [rejectedAssetId, setRejectedAssetId] = useState<string>();
-  const [assetLinkError, setAssetLinkError] = useState<string | null>(null);
+  const [assetLinkError, setAssetLinkError] = useState<string | null>(() =>
+    !prefilledAssetId && new URLSearchParams(location.search).has('assetId') ? assetUnavailableMessage : null,
+  );
   const assetSelectionChanged = useRef(false);
   const assetOptions = assets.filter((asset) => asset.id !== rejectedAssetId);
   if (selectedAsset && !assetOptions.some((asset) => asset.id === selectedAsset.id)) {
@@ -220,12 +224,14 @@ export default function CreateTicketPage() {
   };
 
   return (
-    <div className="requester-page">
+    <div className="requester-page requester-ticket-form">
       {contextHolder}
       <Modal
+        rootClassName="ai-chat-draft-confirm"
         title="Thay nội dung bằng gợi ý AI?"
         open={pendingAiDraft !== null}
         zIndex={1100}
+        mask={{ closable: false }}
         okText="Áp dụng gợi ý"
         cancelText="Giữ nội dung hiện tại"
         onCancel={() => setPendingAiDraft(null)}
@@ -289,10 +295,10 @@ export default function CreateTicketPage() {
             <Form<FormValues>
               form={form}
               layout="vertical"
-              requiredMark={false}
               initialValues={draft ?? {}}
               onFinish={submit}
             >
+              <h3 className="workspace-form-heading">Nội dung sự cố</h3>
               <Form.Item
                 name="title"
                 label="Tiêu đề sự cố"
@@ -338,53 +344,28 @@ export default function CreateTicketPage() {
               </Form.Item>
 
               <Form.Item
-                name="assetId"
-                label="Tài sản liên quan (không bắt buộc)"
+                name="description"
+                label="Mô tả chi tiết"
+                rules={[
+                  {
+                    required: true,
+                    whitespace: true,
+                    message: 'Vui lòng mô tả sự cố.',
+                  },
+                  {
+                    max: 1500,
+                    message: 'Mô tả tối đa 1500 ký tự.',
+                  },
+                ]}
               >
-                <Select
-                  size="large"
-                  allowClear
-                  showSearch
-                  loading={assetLoading || validatingAsset}
-                  onChange={(id: string | undefined) => {
-                    assetSelectionChanged.current = true;
-                    setValidatingAsset(false);
-                    setAssetLinkError(null);
-                    setSelectedAsset(assetOptions.find((asset) => asset.id === id) ?? null);
-                  }}
-                  onSearch={(value) => {
-                    if (value === assetSearch) return;
-                    setAssetLoading(true);
-                    setAssetError(null);
-                    setAssetSearch(value);
-                  }}
-                  filterOption={false}
-                  placeholder="Tìm tài sản được phép báo sự cố"
-                  options={assetOptions.map((item) => ({
-                    value: item.id,
-                    label: `${item.code} — ${item.name} | ${item.category.name} | ${item.location || 'Chưa có vị trí'} | ${item.status}`,
-                  }))}
+                <Input.TextArea
+                  rows={5}
+                  maxLength={1500}
+                  placeholder="Triệu chứng, thời điểm bắt đầu và thiết bị hoặc vị trí bị ảnh hưởng..."
                 />
               </Form.Item>
 
-              {assetLinkError && <Alert
-                showIcon
-                type="warning"
-                title="Không thể liên kết tài sản"
-                description={assetLinkError}
-                style={{ marginBottom: 16 }}
-              />}
-
-              {assetError && (
-                <Alert
-                  showIcon
-                  type="error"
-                  title="Không tải được danh sách tài sản"
-                  description={assetError}
-                  style={{ marginBottom: 16 }}
-                />
-              )}
-
+              <h3 className="workspace-form-heading">Phạm vi và tài sản</h3>
               <Row gutter={16}>
                 <Col xs={24} md={12}>
                   <Form.Item
@@ -426,26 +407,52 @@ export default function CreateTicketPage() {
               </Row>
 
               <Form.Item
-                name="description"
-                label="Mô tả chi tiết"
-                rules={[
-                  {
-                    required: true,
-                    whitespace: true,
-                    message: 'Vui lòng mô tả sự cố.',
-                  },
-                  {
-                    max: 1500,
-                    message: 'Mô tả tối đa 1500 ký tự.',
-                  },
-                ]}
+                name="assetId"
+                label="Tài sản liên quan (tùy chọn)"
               >
-                <Input.TextArea
-                  rows={5}
-                  maxLength={1500}
-                  placeholder="Triệu chứng, thời điểm bắt đầu và thiết bị hoặc vị trí bị ảnh hưởng..."
+                <Select
+                  size="large"
+                  allowClear
+                  showSearch
+                  loading={assetLoading || validatingAsset}
+                  onChange={(id: string | undefined) => {
+                    assetSelectionChanged.current = true;
+                    setValidatingAsset(false);
+                    setAssetLinkError(null);
+                    setSelectedAsset(assetOptions.find((asset) => asset.id === id) ?? null);
+                  }}
+                  onSearch={(value) => {
+                    if (value === assetSearch) return;
+                    setAssetLoading(true);
+                    setAssetError(null);
+                    setAssetSearch(value);
+                  }}
+                  filterOption={false}
+                  placeholder="Tìm tài sản được phép báo sự cố"
+                  options={assetOptions.map((item) => ({
+                    value: item.id,
+                    label: `${item.code} — ${item.name} | ${item.category.name} | ${item.location || 'Chưa có vị trí'} | ${assetStatusLabels[item.status]}`,
+                  }))}
                 />
               </Form.Item>
+
+              {assetLinkError && <Alert
+                showIcon
+                type="warning"
+                title="Không thể liên kết tài sản"
+                description={assetLinkError}
+                style={{ marginBottom: 16 }}
+              />}
+
+              {assetError && (
+                <Alert
+                  showIcon
+                  type="error"
+                  title="Không tải được danh sách tài sản"
+                  description={assetError}
+                  style={{ marginBottom: 16 }}
+                />
+              )}
 
               <Space wrap>
                 <Button
@@ -472,11 +479,6 @@ export default function CreateTicketPage() {
         </Col>
 
         <Col xs={24} lg={8}>
-          <Space
-            orientation="vertical"
-            size={16}
-            style={{ width: '100%' }}
-          >
             <Card
               className="requester-card"
               title="Thông tin tiếp nhận"
@@ -493,23 +495,12 @@ export default function CreateTicketPage() {
               <Alert
                 type="info"
                 showIcon
-                title="Mức ưu tiên được Backend xác định từ mức ảnh hưởng và mức khẩn cấp khi bạn gửi yêu cầu."
+                title="Mức ưu tiên được xác định theo ảnh hưởng và mức khẩn cấp bạn chọn."
               />
-            </Card>
-
-            <Card
-              className="requester-card"
-              title="Cần hỗ trợ trước khi gửi?"
-            >
-              <Typography.Paragraph type="secondary">
-                SmartDesk AI có thể gợi ý các bước tự kiểm tra và nội dung yêu cầu.
-              </Typography.Paragraph>
-
-              <Button htmlType="button" onClick={(event) => openAiChat(event.currentTarget)}>
+              <Button className="requester-form-ai" data-ai-chat-trigger htmlType="button" onClick={(event) => openAiChat(event.currentTarget)}>
                 Mở trợ lý AI
               </Button>
             </Card>
-          </Space>
         </Col>
       </Row>
     </div>

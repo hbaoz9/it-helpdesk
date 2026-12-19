@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeftOutlined } from '@ant-design/icons';
+import { Button, Result } from 'antd';
 import { useReducedMotion } from 'motion/react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { homePath } from '../app/workspaces';
-import smartDeskLogoImg from '../assets/smartdesk-logo.png';
 import { InteractiveLaptop } from '../components/auth/InteractiveLaptop/InteractiveLaptop';
 import {
   LoginForm,
   type LoginValues,
 } from '../components/auth/LoginForm/LoginForm';
+import { loginDestination } from '../components/auth/loginDestination';
 import {
   resolveLoginVisualState,
   type ActiveLoginField,
@@ -16,10 +17,12 @@ import {
 } from '../components/auth/loginVisualState';
 import { ApiError } from '../shared/api/client';
 import { useAuth } from '../shared/auth/useAuth';
+import BrandMark from '../shared/layout/BrandMark';
 import './LoginPage.css';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { search } = useLocation();
   const prefersReducedMotion = useReducedMotion();
   const { user, loading, login, loadError } = useAuth();
 
@@ -36,21 +39,21 @@ export default function LoginPage() {
   const [hasUserInteracted, setHasUserInteracted] = useState(false);
 
   const isSubmittingLoginRef = useRef(false);
-  const redirectTimerRef = useRef<number | null>(null);
+  const destination = user ? loginDestination(user.roles, search) : null;
 
   useEffect(() => {
-    return () => {
-      if (redirectTimerRef.current !== null) {
-        window.clearTimeout(redirectTimerRef.current);
-      }
-    };
-  }, []);
+    if (loading || !destination) return;
+    if (isSubmittingLoginRef.current && authStatus !== 'success') return;
 
-  useEffect(() => {
-    if (!loading && user && !isSubmittingLoginRef.current) {
-      navigate(homePath(user.roles), { replace: true });
+    const goToDestination = () => navigate(destination, { replace: true });
+    if (authStatus !== 'success' || prefersReducedMotion) {
+      goToDestination();
+      return;
     }
-  }, [loading, user, navigate]);
+
+    const timer = window.setTimeout(goToDestination, 420);
+    return () => window.clearTimeout(timer);
+  }, [authStatus, destination, loading, navigate, prefersReducedMotion]);
 
   const clearTransientErrorState = useCallback(() => {
     setHasUserInteracted(true);
@@ -106,25 +109,15 @@ export default function LoginPage() {
   );
 
   const submit = async ({ email, password, remember }: LoginValues) => {
-    if (submitting) return;
+    if (isSubmittingLoginRef.current) return;
     isSubmittingLoginRef.current = true;
     setSubmitting(true);
     setError(null);
     setAuthStatus('submitting');
 
     try {
-      const signedIn = await login(email, password, remember);
-      const destination = homePath(signedIn.roles);
-
-      if (prefersReducedMotion) {
-        navigate(destination, { replace: true });
-        return;
-      }
-
+      await login(email, password, remember);
       setAuthStatus('success');
-      redirectTimerRef.current = window.setTimeout(() => {
-        navigate(destination, { replace: true });
-      }, 420);
     } catch (cause) {
       isSubmittingLoginRef.current = false;
       setAuthStatus('error');
@@ -148,6 +141,12 @@ export default function LoginPage() {
     hasUserInteracted,
   });
 
+  if (user && destination === null) {
+    return <Result status="403" title="Không có quyền báo sự cố"
+      subTitle="Tài khoản này không có vai trò Người yêu cầu."
+      extra={<Button onClick={() => navigate(homePath(user.roles), { replace: true })}>Về workspace của tôi</Button>} />;
+  }
+
   return (
     <div className="login-page">
       <div className="login-top">
@@ -162,14 +161,7 @@ export default function LoginPage() {
         <section className="login-story" aria-label="Giới thiệu SmartDesk">
           <div className="login-brand">
             <span className="login-brand-logo-wrap" aria-hidden="true">
-              <img
-                src={smartDeskLogoImg}
-                alt=""
-                width={38}
-                height={38}
-                decoding="async"
-                className="login-brand-logo-img"
-              />
+              <BrandMark size={38} className="login-brand-logo-img" />
             </span>
             <span className="login-brand-text">
               <strong>SmartDesk</strong>
