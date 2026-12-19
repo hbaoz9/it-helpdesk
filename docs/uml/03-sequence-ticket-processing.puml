@@ -1,0 +1,66 @@
+@startuml
+title Sơ đồ tuần tự: Kỹ thuật viên xử lý Ticket, Hoàn thành, Mở lại & Tự đóng 72h
+
+autonumber
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+
+actor "Kỹ thuật viên\n(TECHNICIAN)" as tech
+actor "Nhân viên\n(REQUESTER)" as req
+participant "TicketsController" as ctrl
+participant "TicketsService" as svc
+database "PostgreSQL" as db
+
+== Bắt đầu xử lý (ASSIGNED -> IN_PROGRESS) ==
+tech -> ctrl : POST /api/v1/tickets/:id/start { version }
+ctrl -> svc : startAssignedTicket(user, id, dto)
+svc -> db : Transaction: updateMany (status=ASSIGNED, version)\n-> status=IN_PROGRESS, version+1
+svc -> db : ticketSla.updateMany(firstResponseAt = now nếu null)
+svc -> db : ticketActivity.create(STATUS: ASSIGNED -> IN_PROGRESS, PUBLIC)
+svc --> tech : 200 OK (Ticket IN_PROGRESS)
+
+== Trao đổi & Ghi chú nội bộ ==
+tech -> ctrl : POST /api/v1/tickets/:id/notes { version, content }
+ctrl -> svc : addTechnicianNote() -> visibility = INTERNAL
+svc -> db : ticketActivity.create(COMMENT, INTERNAL)
+note right : Requester KHÔNG thấy ghi chú INTERNAL
+
+tech -> ctrl : POST /api/v1/tickets/:id/technician-comments { version, content }
+ctrl -> svc : addTechnicianComment() -> visibility = PUBLIC
+svc -> db : ticketActivity.create(COMMENT, PUBLIC)
+
+== Yêu cầu bổ sung thông tin (IN_PROGRESS -> WAITING_REQUESTER -> IN_PROGRESS) ==
+opt Cần thêm thông tin từ nhân viên
+  tech -> ctrl : POST /api/v1/tickets/:id/request-information { version, content }
+  svc -> db : Update status = WAITING_REQUESTER\n+ TicketActivity (STATUS, PUBLIC)
+  req -> ctrl : POST /api/v1/tickets/:id/comments { version, content }
+  svc -> db : Tự chuyển status = IN_PROGRESS\n+ TicketActivity (STATUS & COMMENT, PUBLIC)
+end
+
+== Giải quyết Ticket (IN_PROGRESS -> RESOLVED) ==
+tech -> ctrl : POST /api/v1/tickets/:id/resolve { version, content }
+ctrl -> svc : resolveAssignedTicket()
+svc -> db : Update status = RESOLVED, resolutionNote, resolvedAt = now
+svc -> db : ticketSla.updateMany(lastResolvedAt = now)
+svc -> db : remoteSupportSession.updateMany(\nstatus in [REQUESTED, APPROVED, IN_PROGRESS])\n-> CANCELLED (hủy tự động phiên còn mở)
+svc -> db : ticketActivity.create(STATUS: IN_PROGRESS -> RESOLVED)
+svc --> tech : 200 OK (Ticket RESOLVED)
+
+== Xác nhận đóng, Mở lại (72h) hoặc Tự động đóng ==
+alt Nhân viên xác nhận đã khắc phục
+  req -> ctrl : POST /api/v1/tickets/:id/close { version }
+  svc -> db : Update status = CLOSED, closedAt = now
+  svc -> db : ticketActivity.create(STATUS: RESOLVED -> CLOSED)
+else Nhân viên mở lại trong vòng 72 giờ
+  req -> ctrl : POST /api/v1/tickets/:id/reopen { version, reason }
+  svc -> db : Kiểm tra resolvedAt > now - 72h
+  svc -> db : Update status = ASSIGNED (nếu có assignee) hoặc TRIAGED\nresolvedAt = null, closedAt = null
+  svc -> db : ticketActivity.create(STATUS: RESOLVED -> nextStatus)
+else Quá 72 giờ không phản hồi (Timer nội bộ 60s)
+  svc -> svc : closeTimer = setInterval(60_000)\ncloseExpiredTickets(now)
+  svc -> db : findMany(status=RESOLVED, resolvedAt <= now-72h, take=100)
+  svc -> db : Update status = CLOSED, closedAt = now\n+ TicketActivity (STATUS: RESOLVED -> CLOSED, actorId=null)
+end
+
+@enduml

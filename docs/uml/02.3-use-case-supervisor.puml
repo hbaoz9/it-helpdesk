@@ -1,0 +1,76 @@
+@startuml
+title Sơ đồ Use Case chi tiết – Vai trò SUPERVISOR (Điều phối viên)
+
+left to right direction
+skinparam packageStyle rectangle
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam roundcorner 8
+skinparam nodesep 16
+skinparam ranksep 52
+
+actor "SUPERVISOR\n(Điều phối viên)" as sup
+
+rectangle "Hệ thống SmartDesk – Phân hệ SUPERVISOR" #FAFCFF {
+
+  package "Xác thực & Thông báo" #EEF4FB {
+    usecase "Đăng nhập / Đăng xuất" as UC_Login
+    usecase "Xem & đánh dấu đã đọc thông báo" as UC_Notif
+  }
+
+  package "Giám sát & Điều phối Ticket" #FFF7EB {
+    usecase "Xem Dashboard tổng quan Ticket,\nSLA & tải kỹ thuật viên" as UC_Dash
+    usecase "Xem hàng đợi & toàn bộ Ticket\n(tìm kiếm, lọc trạng thái/SLA)" as UC_Queue
+    usecase "Xem chi tiết, hoạt động &\nAuditLog của Ticket" as UC_Detail
+    usecase "Phân loại Ticket (Triage)\n(NEW → TRIAGED)" as UC_Triage
+    usecase "Điều chỉnh mức ưu tiên\n(overridePriority kèm lý do)" as UC_Override
+    usecase "Phân công / Điều chuyển\nkỹ thuật viên" as UC_Assign
+    usecase "Từ chối Ticket\n(NEW / TRIAGED → REJECTED)" as UC_Reject
+  }
+
+  package "Theo dõi Tài sản (Chỉ đọc)" #EEF8F2 {
+    usecase "Xem Dashboard & kho tài sản" as UC_AssetView
+    usecase "Xem lịch sử cấp phát, bảo trì,\nAssetHistory & Ticket liên quan" as UC_AssetHist
+    usecase "Xem cấu hình phần cứng\n(ẩn hostname)" as UC_HwView
+  }
+
+  package "Thiết bị & Giám sát Remote Support" #F5F0FA {
+    usecase "Xác minh trực tiếp thiết bị\n(IN_PERSON, lý do >= 20 ký tự)" as UC_Verify
+    usecase "Xem metadata phiên Remote Support\n(không xem hình ảnh / signaling)" as UC_Meta
+    usecase "Hủy phiên đang mở\n(kèm lý do >= 3 ký tự)" as UC_CancelRemote
+  }
+}
+
+sup -- UC_Login
+sup -- UC_Notif
+sup -- UC_Dash
+sup -- UC_Queue
+sup -- UC_Detail
+sup -- UC_Triage
+sup -- UC_Override
+sup -- UC_Assign
+sup -- UC_Reject
+sup -- UC_AssetView
+sup -- UC_AssetHist
+sup -- UC_HwView
+sup -- UC_Verify
+sup -- UC_Meta
+sup -- UC_CancelRemote
+
+' Quan hệ Include / Extend đúng ngữ nghĩa UML
+UC_Detail ..> UC_Queue : <<extend>>
+UC_Override ..> UC_Triage : <<extend>>
+UC_CancelRemote ..> UC_Meta : <<extend>>
+
+note bottom of UC_Verify
+  Ràng buộc bảo mật từ RemoteSupportService:
+  - SUPERVISOR KHÔNG được tự xác minh thiết bị
+    thuộc tài khoản của chính mình.
+  - SUPERVISOR chỉ xem metadata phiên hỗ trợ,
+    không truy cập khung hình hay signaling live.
+  - Quyền in tem QR, CRUD, cấp phát/thu hồi/bảo trì
+    tài sản chỉ thuộc ADMIN.
+end note
+
+@enduml

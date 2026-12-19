@@ -1,0 +1,260 @@
+@startuml
+title Sơ đồ ERD tổng quan hệ thống SmartDesk (22 bảng hoạt động + 1 bảng legacy @ignore)
+
+hide circle
+skinparam linetype ortho
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam roundcorner 6
+
+package "Nhóm 1: Người dùng & Phân quyền" #EEF4FB {
+  entity "users\n(User)" as users {
+    * id : UUID <<PK>>
+    --
+    * email : TEXT <<UK>>
+    * full_name : TEXT
+    * active : BOOLEAN
+  }
+  entity "roles\n(Role)" as roles {
+    * id : UUID <<PK>>
+    --
+    * code : RoleCode <<UK>>
+    * name : TEXT
+  }
+  entity "user_roles\n(UserRole)" as user_roles {
+    * id : UUID <<PK>>
+    --
+    * user_id : UUID <<FK, UK1>>
+    * role_id : UUID <<FK, UK1>>
+  }
+  entity "sessions\n(Session)" as sessions {
+    * id : UUID <<PK>>
+    --
+    * user_id : UUID <<FK>>
+    * token_hash : TEXT <<UK>>
+    * expires_at : TIMESTAMP
+    revoked_at : TIMESTAMP?
+  }
+}
+
+package "Nhóm 2: Quản lý Ticket & SLA" #FFF7EB {
+  entity "categories\n(Category)" as categories {
+    * id : UUID <<PK>>
+    --
+    * name : TEXT <<UK>>
+    * active : BOOLEAN
+  }
+  entity "tickets\n(Ticket)" as tickets {
+    * id : UUID <<PK>>
+    --
+    * code : TEXT <<UK>>
+    * status : TicketStatus
+    * priority : TicketPriority
+    * requester_id : UUID <<FK>>
+    assignee_id : UUID? <<FK>>
+    * category_id : UUID <<FK>>
+    asset_id : UUID? <<FK>>
+    preferred_device_id : UUID? <<FK>>
+  }
+  entity "ticket_activities\n(TicketActivity)" as ticket_activities {
+    * id : UUID <<PK>>
+    --
+    * ticket_id : UUID <<FK>>
+    actor_id : UUID? <<FK>>
+    * type : TicketActivityType
+    * visibility : TicketVisibility
+  }
+  entity "sla_policies\n(SlaPolicy)" as sla_policies {
+    * id : UUID <<PK>>
+    --
+    * priority : TicketPriority <<UK>>
+    * response_minutes : INT
+    * resolution_minutes : INT
+    * revision : INT
+  }
+  entity "ticket_sla\n(TicketSla)" as ticket_sla {
+    * id : UUID <<PK>>
+    --
+    * ticket_id : UUID <<FK, UK>>
+    sla_policy_id : UUID? <<FK>>
+    * response_due_at : TIMESTAMP
+    * resolution_due_at : TIMESTAMP
+  }
+  entity "sla_events\n(SlaEvent)" as sla_events {
+    * id : UUID <<PK>>
+    --
+    * ticket_id : UUID <<FK, UK1>>
+    * event_type : SlaEventType <<UK1>>
+    * policy_revision : INT <<UK1>>
+  }
+}
+
+package "Nhóm 3: Tài sản & Cấu hình phần cứng" #EEF8F2 {
+  entity "asset_categories\n(AssetCategory)" as asset_categories {
+    * id : UUID <<PK>>
+    --
+    * name : TEXT <<UK>>
+    * active : BOOLEAN
+  }
+  entity "assets\n(Asset)" as assets {
+    * id : UUID <<PK>>
+    --
+    * asset_tag : TEXT <<UK>>
+    * category_id : UUID <<FK>>
+    serial_number : TEXT? <<UK>>
+    * status : AssetStatus
+    * shared_reportable : BOOLEAN
+  }
+  entity "asset_assignments\n(AssetAssignment)" as asset_assignments {
+    * id : UUID <<PK, UK1>>
+    * asset_id : UUID <<FK, UK1>>
+    --
+    * user_id : UUID <<FK>>
+    * assigned_by_id : UUID <<FK>>
+    returned_by_id : UUID? <<FK>>
+    returned_at : TIMESTAMP?
+  }
+  entity "asset_maintenance\n(AssetMaintenance)" as asset_maintenance {
+    * id : UUID <<PK>>
+    --
+    * asset_id : UUID <<FK>>
+    * created_by_id : UUID <<FK>>
+    * type : AssetMaintenanceType
+    * status : AssetMaintenanceStatus
+  }
+  entity "asset_history\n(AssetHistory)" as asset_history {
+    * id : UUID <<PK>>
+    --
+    * asset_id : UUID <<FK>>
+    actor_id : UUID? <<FK>>
+    * action : AssetHistoryAction
+  }
+  entity "asset_device_links\n(AssetDeviceLink)" as asset_device_links {
+    * id : UUID <<PK>>
+    --
+    * asset_id : UUID <<FK>>
+    * assignment_id : UUID <<FK>>
+    * user_device_id : UUID <<FK>>
+    * confirmed_by_id : UUID <<FK>>
+    ended_by_id : UUID? <<FK>>
+    ended_at : TIMESTAMP?
+  }
+  entity "asset_hardware_snapshots\n(AssetHardwareSnapshot)" as hw_snapshots {
+    * link_id : UUID <<PK, FK>>
+    --
+    * revision : INT
+    * submission_id : UUID
+    * actor_id : UUID <<FK>>
+    * received_at : TIMESTAMP
+  }
+}
+
+package "Nhóm 4: Remote Support & Thiết bị" #F5F0FA {
+  entity "user_devices\n(UserDevice)" as user_devices {
+    * id : UUID <<PK>>
+    --
+    * owner_id : UUID <<FK>>
+    * label : TEXT
+    * verification_status : DeviceVerificationStatus
+    * active : BOOLEAN
+  }
+  entity "remote_support_sessions\n(RemoteSupportSession)" as remote_sessions {
+    * id : UUID <<PK>>
+    --
+    * ticket_id : UUID <<FK>>
+    * device_id : UUID <<FK>>
+    * requester_id : UUID <<FK>>
+    * technician_id : UUID <<FK>>
+    * status : RemoteSessionStatus
+  }
+  entity "remote_support_settings\n(RemoteSupportSettings)" as remote_settings {
+    * id : UUID <<PK>>
+    --
+    * singleton_key : TEXT <<UK>>
+    * approval_ttl_minutes : INT
+    * enabled : BOOLEAN
+  }
+  entity "rustdesk_server_configs\n(LegacyRemoteServerConfig @@ignore)" as legacy_cfg #EAEAEA {
+    * id : UUID <<PK>>
+    --
+    * singleton_key : TEXT <<UK>>
+    (Bảng legacy — không dùng runtime)
+  }
+}
+
+package "Nhóm 5: Thông báo & Audit Log" #FDF2F2 {
+  entity "audit_logs\n(AuditLog)" as audit_logs {
+    * id : UUID <<PK>>
+    --
+    actor_id : UUID? <<FK>>
+    ticket_id : UUID? <<FK>>
+    * action : TEXT
+    * entity_type : TEXT
+  }
+  entity "notifications\n(Notification)" as notifications {
+    * id : UUID <<PK>>
+    --
+    * user_id : UUID <<FK, UK1>>
+    ticket_id : UUID? <<FK>>
+    * event_key : TEXT <<UK1>>
+    read_at : TIMESTAMP?
+  }
+}
+
+' Quan hệ Nhóm 1
+users ||--o{ user_roles
+roles ||--o{ user_roles
+users ||--o{ sessions
+
+' Quan hệ Nhóm 2
+categories ||--o{ tickets
+users ||--o{ tickets : requester
+users |o--o{ tickets : assignee
+tickets ||--o{ ticket_activities
+users |o--o{ ticket_activities : actor
+tickets ||--o| ticket_sla
+sla_policies |o--o{ ticket_sla
+tickets ||--o{ sla_events
+
+' Quan hệ Nhóm 3
+asset_categories ||--o{ assets
+assets |o--o{ tickets
+assets ||--o{ asset_assignments
+users ||--o{ asset_assignments : assignedTo/By/Ret
+assets ||--o{ asset_maintenance
+users ||--o{ asset_maintenance : creator
+assets ||--o{ asset_history
+users |o--o{ asset_history : actor
+asset_assignments ||--o{ asset_device_links : "(id, asset_id)"
+user_devices ||--o{ asset_device_links
+asset_device_links ||--o| hw_snapshots
+users ||--o{ hw_snapshots : actor
+
+' Quan hệ Nhóm 4
+users ||--o{ user_devices : owner
+user_devices |o--o{ tickets : preferredDevice
+tickets ||--o{ remote_sessions
+user_devices ||--o{ remote_sessions
+users ||--o{ remote_sessions : requester/tech
+
+' Quan hệ Nhóm 5
+users |o--o{ audit_logs : actor
+tickets |o--o{ audit_logs
+users ||--o{ notifications
+tickets |o--o{ notifications
+
+legend right
+  |= Ký hiệu |= Ý nghĩa (Crow's Foot) |
+  | * | Cột bắt buộc (NOT NULL) |
+  | ? | Cột cho phép NULL |
+  | PK / FK / UK | Khóa chính / Khóa ngoại / Duy nhất |
+  | `||--o{` | 1 : 0..N (một bắt buộc – không hoặc nhiều) |
+  | `|o--o{` | 0..1 : 0..N (tùy chọn – không hoặc nhiều) |
+  | `||--o|` | 1 : 0..1 (một – không hoặc một) |
+  --
+  Lưu ý: Không có bảng riêng cho Permission, QR Code,
+  QuickReport, AI Assistant, hay live state của Desktop Agent.
+endlegend
+
+@enduml
