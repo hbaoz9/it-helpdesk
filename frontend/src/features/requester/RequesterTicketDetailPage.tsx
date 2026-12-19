@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react';
 import { Button, Card, Col, Descriptions, Result, Row, Spin, Tag, Typography } from 'antd';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
-import { getRequesterTicket } from '../../shared/api/tickets';
-import type { AssetCondition, TicketRecord } from '../../shared/api/types';
+import { getRequesterTicket, getTicketSla } from '../../shared/api/tickets';
+import type { AssetCondition, TicketRecord, TicketSlaSnapshot } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/useAuth';
+import TicketSlaOverview from '../../shared/components/tickets/TicketSlaOverview';
+import { resolveTicketSlaDisplay } from '../../shared/components/tickets/slaPresentation';
 import { PRIORITY_METADATA, STATUS_METADATA } from './ticketMetadata';
 import RequesterTicketJourney from './RequesterTicketJourney';
 import TicketRemoteSupportPanel from '../remote-support/TicketRemoteSupportPanel';
@@ -21,6 +23,9 @@ export default function RequesterTicketDetailPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [ticket, setTicket] = useState<TicketRecord | null>(null);
+  const [sla, setSla] = useState<TicketSlaSnapshot | null>(null);
+  const [slaError, setSlaError] = useState<string | null>(null);
+  const [slaLoading, setSlaLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -35,6 +40,16 @@ export default function RequesterTicketDetailPage() {
     }).finally(() => {
       if (active) setLoading(false);
     });
+    void getTicketSla(id).then((snapshot) => {
+      if (active) { setSla(snapshot); setSlaError(null); }
+    }).catch((cause: unknown) => {
+      if (active) {
+        setSla(null);
+        setSlaError(cause instanceof Error ? cause.message : 'Không tải được thời hạn SLA.');
+      }
+    }).finally(() => {
+      if (active) setSlaLoading(false);
+    });
     return () => { active = false; };
   }, [id, retry]);
 
@@ -45,6 +60,11 @@ export default function RequesterTicketDetailPage() {
 
   const status = STATUS_METADATA[ticket.status];
   const priority = PRIORITY_METADATA[ticket.priority];
+  const effectiveSla = sla ?? ticket.sla ?? null;
+  const slaDisplay = resolveTicketSlaDisplay(ticket.status, effectiveSla, {
+    resolvedAt: ticket.resolvedAt,
+    closedAt: ticket.closedAt,
+  });
   const asset = ticket.asset;
   const assetModel = [asset?.manufacturer, asset?.model].filter(Boolean).join(' / ');
   return <div className="requester-page requester-ticket-detail">
@@ -85,10 +105,25 @@ export default function RequesterTicketDetailPage() {
         </Card>}
       </Col>
       <Col xs={24} lg={9}>
-        <Card className="requester-card" title="Tiến độ hiện tại">
+        <Card className="requester-card" title="Tiến độ hiện tại" style={{ marginBottom: 20 }}>
           <Typography.Paragraph><strong>Trạng thái:</strong> <Tag color={status.color}>{status.label}</Tag></Typography.Paragraph>
           <Typography.Paragraph type="secondary">{status.description}</Typography.Paragraph>
           <Typography.Text type="secondary">Cập nhật gần nhất: {new Date(ticket.updatedAt).toLocaleString('vi-VN')}</Typography.Text>
+        </Card>
+        <Card
+          className="requester-card"
+          title="Cam kết thời hạn SLA"
+          extra={effectiveSla ? <Tag color={slaDisplay.badge.color}>{slaDisplay.badge.label}</Tag> : null}
+        >
+          <TicketSlaOverview
+            ticketStatus={ticket.status}
+            sla={effectiveSla}
+            slaError={effectiveSla ? null : slaError}
+            loading={slaLoading && !effectiveSla}
+            resolvedAt={ticket.resolvedAt}
+            closedAt={ticket.closedAt}
+            stacked
+          />
         </Card>
       </Col>
     </Row>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import TechnicianInsight from './TechnicianInsight';
-import { Alert, Button, Descriptions, Input, Spin, Tag, Timeline, Typography } from 'antd';
+import { Alert, Button, Input, Spin, Tag, Timeline, Typography } from 'antd';
 import { CheckOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -13,7 +13,9 @@ import {
   resolveAssignedTicket,
   startAssignedTicket,
 } from '../../shared/api/tickets';
-import type { SlaHealthStatus, TicketActivity, TicketRecord, TicketSlaSnapshot } from '../../shared/api/types';
+import type { TicketActivity, TicketRecord, TicketSlaSnapshot } from '../../shared/api/types';
+import TicketSlaOverview from '../../shared/components/tickets/TicketSlaOverview';
+import { resolveTicketSlaDisplay } from '../../shared/components/tickets/slaPresentation';
 import { STATUS_METADATA } from '../../shared/components/tickets/ticketMetadata';
 import { INTERNAL_PATHS } from '../../layouts/internalPaths';
 import TicketRemoteSupportPanel from '../remote-support/TicketRemoteSupportPanel';
@@ -22,14 +24,6 @@ import './TechnicianWorkspace.css';
 function formatDate(value: string) {
   return new Date(value).toLocaleString('vi-VN');
 }
-
-const slaMeta: Record<SlaHealthStatus, { label: string; color: string; alertType: 'success' | 'info' | 'warning' | 'error' }> = {
-  MET: { label: 'Đạt hạn', color: 'success', alertType: 'success' },
-  ON_TRACK: { label: 'Còn thời gian', color: 'processing', alertType: 'info' },
-  AT_RISK: { label: 'Sắp quá hạn', color: 'warning', alertType: 'warning' },
-  BREACHED: { label: 'Đã quá hạn', color: 'error', alertType: 'error' },
-  EXCLUDED: { label: 'Không tính SLA', color: 'default', alertType: 'info' },
-};
 
 export default function TicketDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -200,40 +194,33 @@ export default function TicketDetailPage() {
           <section className="tech-card tech-sla-card" aria-label="Thời hạn SLA">
             <header className="tech-card-header">
               <h2>Thời hạn SLA</h2>
-              {sla && <Tag color={slaMeta[sla.overallStatus].color}>{slaMeta[sla.overallStatus].label}</Tag>}
+              {(sla ?? ticket.sla) && (
+                <Tag
+                  color={
+                    resolveTicketSlaDisplay(ticket.status, sla ?? ticket.sla, {
+                      resolvedAt: ticket.resolvedAt,
+                      closedAt: ticket.closedAt,
+                    }).badge.color
+                  }
+                >
+                  {
+                    resolveTicketSlaDisplay(ticket.status, sla ?? ticket.sla, {
+                      resolvedAt: ticket.resolvedAt,
+                      closedAt: ticket.closedAt,
+                    }).badge.label
+                  }
+                </Tag>
+              )}
             </header>
             <div className="tech-sla-content">
-              {sla ? (
-                <>
-                  {(sla.overallStatus === 'AT_RISK' || sla.overallStatus === 'BREACHED') && (
-                    <Alert
-                      type={slaMeta[sla.overallStatus].alertType}
-                      showIcon
-                      message={sla.overallStatus === 'BREACHED' ? 'Ticket đã quá hạn SLA' : 'Ticket sắp chạm hạn SLA'}
-                    />
-                  )}
-                  <Descriptions bordered column={{ xs: 1, sm: 2 }} size="small">
-                    <Descriptions.Item label="Phản hồi đầu tiên">
-                      <Tag color={slaMeta[sla.responseStatus].color}>{slaMeta[sla.responseStatus].label}</Tag>
-                      <div>{sla.firstResponseAt ? `Đã phản hồi ${formatDate(sla.firstResponseAt)}` : `Hạn ${formatDate(sla.responseDueAt)}`}</div>
-                    </Descriptions.Item>
-                    <Descriptions.Item label="Giải quyết">
-                      <Tag color={slaMeta[sla.resolutionStatus].color}>{slaMeta[sla.resolutionStatus].label}</Tag>
-                      <div>Hạn {formatDate(sla.resolutionDueAt)}</div>
-                    </Descriptions.Item>
-                  </Descriptions>
-                  <Typography.Text type="secondary">
-                    Mục tiêu theo chính sách lúc tạo Ticket: phản hồi {sla.responseTargetMinutes} phút, giải quyết {sla.resolutionTargetMinutes} phút.
-                  </Typography.Text>
-                </>
-              ) : (
-                <Alert
-                  type={slaError ? 'warning' : 'info'}
-                  showIcon
-                  message={slaError ? 'Không xác định được SLA' : 'Đang tải trạng thái SLA'}
-                  description={slaError ?? 'Ticket cũ có thể chưa có bản ghi SLA.'}
-                />
-              )}
+              <TicketSlaOverview
+                ticketStatus={ticket.status}
+                sla={sla ?? ticket.sla}
+                slaError={sla || ticket.sla ? null : slaError}
+                loading={!sla && !ticket.sla && !slaError}
+                resolvedAt={ticket.resolvedAt}
+                closedAt={ticket.closedAt}
+              />
             </div>
           </section>
 

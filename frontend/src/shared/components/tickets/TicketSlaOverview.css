@@ -1,0 +1,137 @@
+.sd-sla-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.sd-sla-cell-due {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #64748b;
+}
+
+.sd-sla-cell-due.is-risk {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.sd-sla-cell-due.is-breached {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+.sd-sla-cell-remaining {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #3b5998;
+}
+
+.sd-sla-cell-remaining.is-risk {
+  color: #b45309;
+}
+
+.sd-sla-cell-remaining.is-breached {
+  color: #dc2626;
+}
+
+.sd-sla-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sd-sla-milestones {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sd-sla-milestone {
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid #e2ebf6;
+  background: #f8fbff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sd-sla-milestone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sd-sla-milestone-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #172b4d;
+}
+
+.sd-sla-milestone-due {
+  font-size: 12.5px;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-sla-milestone-countdown {
+  font-size: 12px;
+  font-weight: 600;
+  color: #0866f5;
+}
+
+.sd-sla-milestone-countdown.is-risk {
+  color: #b45309;
+}
+
+.sd-sla-milestone-countdown.is-breached {
+  color: #dc2626;
+}
+
+.sd-sla-milestone-countdown.is-met {
+  color: #15803d;
+}
+
+.sd-sla-progress-track {
+  height: 6px;
+  width: 100%;
+  border-radius: 999px;
+  background: #e2ecf9;
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.sd-sla-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3b82f6 0%, #0866f5 100%);
+  transition: width 0.25s ease;
+}
+
+.sd-sla-progress-fill.is-met {
+  background: linear-gradient(90deg, #22c55e 0%, #15803d 100%);
+}
+
+.sd-sla-progress-fill.is-risk {
+  background: linear-gradient(90deg, #fbbf24 0%, #d97706 100%);
+}
+
+.sd-sla-progress-fill.is-breached,
+.sd-sla-progress-fill.is-historical {
+  background: linear-gradient(90deg, #f87171 0%, #dc2626 100%);
+}
+
+.sd-sla-policy-caption {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+@media (max-width: 640px) {
+  .sd-sla-milestones {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Input, Select, Spin, Tag } from 'antd';
+import { Alert, Button, Input, Select, Spin } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getCategories, getTickets } from '../../shared/api/tickets';
 import type { Category, SlaHealthStatus, TicketRecord } from '../../shared/api/types';
+import { TicketSlaCell } from '../../shared/components/tickets/TicketSlaOverview';
 import type { TicketPriority, TicketStatus } from '../../shared/types/ticket';
 import { INTERNAL_PATHS } from '../../layouts/internalPaths';
 import './TechnicianWorkspace.css';
@@ -39,14 +40,6 @@ const slaFilters: { value: SlaFilterValue; label: string }[] = [
   { value: 'UNKNOWN', label: 'Chưa có dữ liệu SLA' },
 ];
 
-const slaMeta: Record<SlaHealthStatus, { label: string; color: string }> = {
-  MET: { label: 'Đạt hạn', color: 'success' },
-  ON_TRACK: { label: 'Còn thời gian', color: 'processing' },
-  AT_RISK: { label: 'Sắp quá hạn', color: 'warning' },
-  BREACHED: { label: 'Đã quá hạn', color: 'error' },
-  EXCLUDED: { label: 'Không tính SLA', color: 'default' },
-};
-
 function statusLabel(status: TicketStatus) {
   return statuses.find((item) => item.value === status)?.label ?? status;
 }
@@ -59,30 +52,8 @@ function statusClass(status: TicketStatus) {
   return 'tech-badge tech-badge-assigned';
 }
 
-function formatDate(value: string) {
-  return new Date(value).toLocaleString('vi-VN');
-}
-
-function nextSlaDeadline(ticket: TicketRecord) {
-  if (!ticket.sla) return null;
-  if (!ticket.sla.firstResponseAt) return ticket.sla.responseDueAt;
-  if (ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED') {
-    return ticket.sla.resolutionDueAt;
-  }
-  return null;
-}
-
 function renderSla(ticket: TicketRecord) {
-  if (!ticket.sla) return <Tag>Chưa có dữ liệu SLA</Tag>;
-  const deadline = nextSlaDeadline(ticket);
-  return (
-    <div className="tech-sla-cell">
-      <Tag color={slaMeta[ticket.sla.overallStatus].color}>
-        {slaMeta[ticket.sla.overallStatus].label}
-      </Tag>
-      {deadline && <span>Hạn tiếp theo: {formatDate(deadline)}</span>}
-    </div>
-  );
+  return <TicketSlaCell ticket={ticket} />;
 }
 
 export default function AssignedTicketsPage() {
