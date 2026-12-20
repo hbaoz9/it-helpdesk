@@ -150,6 +150,7 @@
 
 .ai-chat-bubble-loading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sd-space-2);
   color: var(--sd-secondary);
@@ -241,4 +242,9 @@
     padding-block: var(--sd-space-1);
   }
   .ai-chat-input textarea { font-size: 16px; }
+}
+.ai-chat-privacy {
+  display: block;
+  padding: 6px 16px;
+  font-size: 12px;
 }

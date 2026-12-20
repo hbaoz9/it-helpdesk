@@ -52,7 +52,7 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
   const panelRef = useRef<HTMLElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const inFlightRef = useRef(false);
+  const requestRef = useRef<AbortController | null>(null);
   const nextIdRef = useRef(1);
   const editorPosition = useRef<{
     start: number;
@@ -62,6 +62,12 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
     scrollLeft: number;
   } | null>(null);
   const conversationPosition = useRef({ top: 0, atBottom: true });
+  const privacyNoticeId = useId();
+
+  useEffect(() => () => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+  }, []);
 
   const rememberConversationPosition = useCallback((conversation: HTMLDivElement) => {
     const { scrollTop, scrollHeight, clientHeight } = conversation;
@@ -151,7 +157,7 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
 
   const sendMessage = async (descriptionOverride?: string) => {
     const description = (descriptionOverride ?? input).trim();
-    if (!description || loading || inFlightRef.current) return;
+    if (!description || requestRef.current) return;
     if (description.length < 20) {
       setMessages((current) => [
         ...current,
@@ -165,7 +171,8 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
       return;
     }
 
-    inFlightRef.current = true;
+    const request = new AbortController();
+    requestRef.current = request;
     setLoading(true);
     setSuggestionsVisible(false);
     setInput('');
@@ -180,7 +187,9 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
     ]);
 
     try {
-      const result = await assistWithAi(description);
+      const result = await assistWithAi(description, request.signal);
+      if (requestRef.current !== request) return;
+      request.signal.throwIfAborted();
       setMessages((current) => [
         ...current,
         {
@@ -191,22 +200,24 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
         },
       ]);
     } catch (cause) {
-      const text =
-        cause instanceof Error && cause.name === 'ApiError'
-          ? cause.message
-          : 'Không thể nhận gợi ý. Vui lòng thử lại.';
+      if (requestRef.current !== request) return;
+      let text = 'Không thể nhận gợi ý. Vui lòng thử lại.';
+      if (request.signal.aborted) text = 'Đã hủy phân tích AI.';
+      else if (cause instanceof Error && cause.name === 'ApiError') text = cause.message;
       setMessages((current) => [
         ...current,
         {
           id: nextIdRef.current++,
           role: 'error',
-          text,
+          text: `${text} Bạn vẫn có thể tạo yêu cầu thủ công.`,
           timestamp: Date.now(),
         },
       ]);
     } finally {
-      inFlightRef.current = false;
-      setLoading(false);
+      if (requestRef.current === request) {
+        requestRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -252,6 +263,7 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
           role="dialog"
           aria-modal="false"
           aria-label="Trò chuyện với SmartDesk AI"
+          aria-describedby={privacyNoticeId}
           onKeyDown={(event) => {
             if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
               event.stopPropagation();
@@ -279,10 +291,17 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
                 icon={<CloseOutlined />}
                 aria-label="Đóng SmartDesk AI"
                 title="Đóng"
-                onClick={() => closePanel()}
+                onClick={() => {
+                  requestRef.current?.abort();
+                  closePanel();
+                }}
               />
             </div>
           </header>
+
+          <Typography.Text id={privacyNoticeId} type="secondary" className="ai-chat-privacy">
+            Nội dung gửi đến Gemini. Không nhập mật khẩu, mã xác thực hoặc dữ liệu nhạy cảm.
+          </Typography.Text>
 
           <div
             className="ai-chat-conversation"
@@ -355,6 +374,9 @@ export default function AIChatWidget({ open, onOpen, onClose, onApplyDraft }: AI
                 <div className="ai-chat-bubble ai-chat-bubble-loading" aria-label="SmartDesk AI đang xử lý">
                   <Spin size="small" />
                   <span>Đang phân tích...</span>
+                  <Button size="small" type="text" onClick={() => requestRef.current?.abort()}>
+                    Hủy phân tích
+                  </Button>
                 </div>
               </div>
             )}

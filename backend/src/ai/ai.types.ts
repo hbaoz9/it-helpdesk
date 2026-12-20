@@ -7,7 +7,7 @@ export interface AiAssistResult {
 }
 
 export interface AiProvider {
-  assist(description: string): Promise<AiAssistResult>;
+  assist(description: string, signal?: AbortSignal): Promise<AiAssistResult>;
 }
 
 export const AI_PROVIDER = Symbol('AI_PROVIDER');

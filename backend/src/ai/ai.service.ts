@@ -10,7 +10,7 @@ export class AiService {
 
   constructor(@Inject(AI_PROVIDER) private readonly provider: AiProvider) {}
 
-  assist(userId: string, description: string) {
+  assist(userId: string, description: string, signal?: AbortSignal) {
     const now = Date.now();
     const recent = (this.requests.get(userId) ?? []).filter((time) => now - time < WINDOW_MS);
     if (recent.length >= MAX_REQUESTS) {
@@ -23,6 +23,6 @@ export class AiService {
         if (times.every((time) => now - time >= WINDOW_MS)) this.requests.delete(id);
       }
     }
-    return this.provider.assist(description);
+    return this.provider.assist(description, signal);
   }
 }

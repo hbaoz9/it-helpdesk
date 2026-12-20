@@ -28,27 +28,70 @@ const SYSTEM_INSTRUCTION = [
 @Injectable()
 export class GeminiProvider implements AiProvider {
   protected createClient(apiKey: string): GoogleGenAI {
-    return new GoogleGenAI({ apiKey, httpOptions: { timeout: 30000 } });
+    // One SDK attempt per call: retries are controlled here, never hidden in the SDK.
+    return new GoogleGenAI({ apiKey, httpOptions: { timeout: 30000, retryOptions: { attempts: 1 } } });
   }
 
-  async assist(description: string): Promise<AiAssistResult> {
+  async assist(description: string, signal?: AbortSignal): Promise<AiAssistResult> {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
     if (!apiKey) {
       throw new ServiceUnavailableException('AI chưa được cấu hình. Vui lòng liên hệ quản trị viên.');
     }
-
+    const fallbackEnabled = process.env.GEMINI_FALLBACK_ENABLED === 'true';
+    const fallbackModel = process.env.GEMINI_FALLBACK_MODEL?.trim();
+    if (fallbackEnabled && (!fallbackModel || fallbackModel === model)) {
+      throw new ServiceUnavailableException('Model AI dự phòng chưa được cấu hình hợp lệ.');
+    }
+    const deadline = Date.now() + 30000;
+    const controller = new AbortController();
+    let timedOut = false;
+    const cancel = () => controller.abort();
+    signal?.addEventListener('abort', cancel, { once: true });
+    if (signal?.aborted) cancel();
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 30000);
+    const assertActive = () => {
+      if (signal?.aborted) throw new HttpException('Đã hủy phân tích AI.', 499);
+      if (timedOut || Date.now() >= deadline) throw new GatewayTimeoutException('Gemini phản hồi quá chậm. Vui lòng thử lại.');
+    };
+    let abortListener: (() => void) | undefined;
+    const aborted = new Promise<never>((_resolve, reject) => {
+      abortListener = () => {
+        try { assertActive(); } catch (error) { reject(error); }
+      };
+      controller.signal.addEventListener('abort', abortListener, { once: true });
+    });
     try {
-      const response = await this.createClient(apiKey).models.generateContent({
-        model,
-        contents: description,
-        config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
-          responseMimeType: 'application/json',
-          responseJsonSchema: responseSchema,
-        },
-      });
-      if (!response.text) {
+      assertActive();
+      const client = this.createClient(apiKey);
+      const models = fallbackEnabled && fallbackModel ? [model, fallbackModel] : [model];
+      let response;
+      for (const [index, currentModel] of models.entries()) {
+        assertActive();
+        try {
+          response = await Promise.race([client.models.generateContent({
+            model: currentModel,
+            contents: description,
+            config: {
+              systemInstruction: SYSTEM_INSTRUCTION,
+              responseMimeType: 'application/json',
+              responseJsonSchema: responseSchema,
+              abortSignal: controller.signal,
+              httpOptions: {
+                timeout: Math.max(1, Math.min(deadline - Date.now(), models.length === 2 && index === 0 ? 15000 : 30000)),
+                retryOptions: { attempts: 1 },
+              },
+            },
+          }), aborted]);
+          assertActive();
+          break;
+        } catch (error) {
+          assertActive();
+          if (index !== 0 || models.length !== 2 || !this.isTransient(error)) throw error;
+        }
+      }
+      assertActive();
+      if (!response?.text) {
         throw new BadGatewayException('AI không thể hoàn tất phân tích. Vui lòng thử lại.');
       }
       let parsed: unknown;
@@ -59,7 +102,7 @@ export class GeminiProvider implements AiProvider {
       }
       return parseAssistResult(parsed);
     } catch (error) {
-      if (error instanceof BadGatewayException) throw error;
+      if (error instanceof HttpException) throw error;
       if (error instanceof ApiError) {
         if (error.status === 429) {
           throw new HttpException('Gemini đã hết quota hoặc đang giới hạn yêu cầu. Vui lòng thử lại sau.', HttpStatus.TOO_MANY_REQUESTS);
@@ -74,10 +117,22 @@ export class GeminiProvider implements AiProvider {
           throw new ServiceUnavailableException('Gemini tạm thời không khả dụng. Vui lòng thử lại sau.');
         }
       }
-      if (error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name)) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new HttpException('Đã hủy phân tích AI.', 499);
+      }
+      if (error instanceof Error && error.name === 'TimeoutError') {
         throw new GatewayTimeoutException('Gemini phản hồi quá chậm. Vui lòng thử lại.');
       }
       throw new BadGatewayException('Không thể kết nối Gemini. Vui lòng thử lại sau.');
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      if (abortListener) controller.signal.removeEventListener('abort', abortListener);
     }
+  }
+
+  private isTransient(error: unknown): boolean {
+    if (error instanceof ApiError) return [408, 500, 502, 503, 504].includes(error.status);
+    return error instanceof Error && (error.name === 'TimeoutError' || (error instanceof TypeError && error.message === 'fetch failed'));
   }
 }
