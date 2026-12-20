@@ -27,7 +27,6 @@ const REQUESTER_A: AuthenticatedUser = {
   email: 'requester.a@helpdesk.local',
   fullName: 'Requester A',
   roles: ['REQUESTER'],
-  sessionId: 'sess-req-a',
 };
 
 const REQUESTER_B: AuthenticatedUser = {
@@ -35,7 +34,6 @@ const REQUESTER_B: AuthenticatedUser = {
   email: 'requester.b@helpdesk.local',
   fullName: 'Requester B',
   roles: ['REQUESTER'],
-  sessionId: 'sess-req-b',
 };
 
 const TECH_ASSIGNED: AuthenticatedUser = {
@@ -43,7 +41,6 @@ const TECH_ASSIGNED: AuthenticatedUser = {
   email: 'tech.assigned@helpdesk.local',
   fullName: 'Technician Assigned',
   roles: ['TECHNICIAN'],
-  sessionId: 'sess-tech-1',
 };
 
 const TECH_UNASSIGNED: AuthenticatedUser = {
@@ -51,7 +48,6 @@ const TECH_UNASSIGNED: AuthenticatedUser = {
   email: 'tech.other@helpdesk.local',
   fullName: 'Technician Other',
   roles: ['TECHNICIAN'],
-  sessionId: 'sess-tech-2',
 };
 
 const SUPERVISOR_USER: AuthenticatedUser = {
@@ -59,7 +55,6 @@ const SUPERVISOR_USER: AuthenticatedUser = {
   email: 'supervisor@helpdesk.local',
   fullName: 'Supervisor User',
   roles: ['SUPERVISOR'],
-  sessionId: 'sess-sup',
 };
 
 const ADMIN_USER: AuthenticatedUser = {
@@ -67,7 +62,6 @@ const ADMIN_USER: AuthenticatedUser = {
   email: 'admin@helpdesk.local',
   fullName: 'Admin User',
   roles: ['ADMIN'],
-  sessionId: 'sess-adm',
 };
 
 const TICKET_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

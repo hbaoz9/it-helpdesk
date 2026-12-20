@@ -147,7 +147,7 @@ describe('TicketsModule', () => {
 
   it('limits requester-scoped lists to tickets created by the requester', async () => {
     const findMany = vi.fn().mockResolvedValue([]);
-    prismaMock.ticket = { findMany } as unknown as PrismaService['ticket'];
+    Object.assign(prismaMock, { ticket: { findMany } });
     const user = {
       id: 'multi-id', email: 'multi@example.com', fullName: 'Multi',
       roles: ['REQUESTER', 'TECHNICIAN'] as ('REQUESTER' | 'TECHNICIAN')[],
@@ -202,7 +202,7 @@ describe('TicketsModule', () => {
 
   it('combines only assigned and owned Ticket access for REQUESTER + TECHNICIAN + ADMIN', async () => {
     const findMany = vi.fn().mockResolvedValue([]);
-    prismaMock.ticket = { findMany } as unknown as PrismaService['ticket'];
+    Object.assign(prismaMock, { ticket: { findMany } });
     const user = {
       id: 'multi-id', email: 'multi@example.com', fullName: 'Multi',
       roles: ['REQUESTER', 'TECHNICIAN', 'ADMIN'] as ('REQUESTER' | 'TECHNICIAN' | 'ADMIN')[],
@@ -247,7 +247,7 @@ describe('TicketsModule', () => {
         slaPolicy: { priority: 'P2' },
       },
     }]);
-    prismaMock.ticket = { findMany } as unknown as PrismaService['ticket'];
+    Object.assign(prismaMock, { ticket: { findMany } });
     const technician = {
       id: 'tech-id', email: 'tech@example.com', fullName: 'Tech',
       roles: ['TECHNICIAN' as const],
@@ -310,7 +310,7 @@ describe('TicketsModule', () => {
         true,
       ),
     ]);
-    prismaMock.ticket = { findMany } as unknown as PrismaService['ticket'];
+    Object.assign(prismaMock, { ticket: { findMany } });
     const queryRaw = vi.fn().mockResolvedValue([{ id: 'at-risk-older' }]);
     prismaMock.$queryRaw = queryRaw as PrismaService['$queryRaw'];
     const technician = {
@@ -385,7 +385,7 @@ describe('TicketsModule', () => {
         new Date(now.getTime() - 6 * 60_000),
       ),
     ]);
-    prismaMock.ticket = { findMany } as unknown as PrismaService['ticket'];
+    Object.assign(prismaMock, { ticket: { findMany } });
     prismaMock.$queryRaw = vi.fn().mockResolvedValue([
       { id: 'overdue-longer' },
       { id: 'overdue-shorter' },
@@ -455,13 +455,13 @@ describe('TicketsModule', () => {
       makeTicket('unknown', now, null),
     ]);
     const count = vi.fn().mockResolvedValue(0);
-    prismaMock.ticket = { count, findMany } as unknown as PrismaService['ticket'];
+    Object.assign(prismaMock, { ticket: { count, findMany } });
     prismaMock.$queryRaw = vi.fn().mockResolvedValue([
       { atRisk: 1n, breached: 1n, unknown: 1n },
     ]) as PrismaService['$queryRaw'];
-    prismaMock.ticketActivity = {
-      findMany: vi.fn().mockResolvedValue([]),
-    } as unknown as PrismaService['ticketActivity'];
+    Object.assign(prismaMock, {
+      ticketActivity: { findMany: vi.fn().mockResolvedValue([]) },
+    });
     const technician = {
       id: 'tech-id', email: 'tech@example.com', fullName: 'Tech',
       roles: ['TECHNICIAN' as const],
@@ -476,7 +476,7 @@ describe('TicketsModule', () => {
 
   it('restricts Ticket detail to the granted role scopes', async () => {
     const findFirst = vi.fn().mockResolvedValue(null);
-    prismaMock.ticket = { findFirst } as unknown as PrismaService['ticket'];
+    Object.assign(prismaMock, { ticket: { findFirst } });
     const requester = {
       id: 'requester-id', email: 'requester@example.com', fullName: 'Requester', roles: ['REQUESTER' as const],
     };
@@ -521,7 +521,7 @@ describe('TicketsModule', () => {
 
   it('counts only requester-owned Tickets with the selected filters', async () => {
     const count = vi.fn().mockResolvedValue(4);
-    prismaMock.ticket = { count } as unknown as PrismaService['ticket'];
+    Object.assign(prismaMock, { ticket: { count } });
     const requester = {
       id: 'requester-id', email: 'requester@example.com', fullName: 'Requester',
       roles: ['REQUESTER' as const],
@@ -548,7 +548,9 @@ describe('TicketsModule', () => {
       responseMinutes: 15, resolutionMinutes: 240,
     });
 
-    prismaMock.category = { findFirst: vi.fn().mockResolvedValue({ id: categoryId }) } as unknown as PrismaService['category'];
+    Object.assign(prismaMock, {
+      category: { findFirst: vi.fn().mockResolvedValue({ id: categoryId }) },
+    });
     prismaMock.$transaction = vi.fn((callback) => callback({
       $queryRaw: vi.fn().mockResolvedValue([{ id: assetId }]),
       asset: { findFirst: vi.fn().mockResolvedValue({ id: assetId }) },
@@ -586,9 +588,9 @@ describe('TicketsModule', () => {
       fullName: 'Requester',
       roles: ['REQUESTER' as const],
     };
-    prismaMock.category = {
-      findFirst: vi.fn().mockResolvedValue({ id: categoryId }),
-    } as unknown as PrismaService['category'];
+    Object.assign(prismaMock, {
+      category: { findFirst: vi.fn().mockResolvedValue({ id: categoryId }) },
+    });
     const findAsset = vi.fn().mockResolvedValue(null);
     const create = vi.fn();
     prismaMock.$transaction = vi.fn((callback) => callback({
@@ -630,7 +632,9 @@ describe('TicketsModule', () => {
     const categoryId = '10000000-0000-4000-8000-000000000001';
     const saved: Array<{ ticketSla: { create: { policyRevision: number; responseTargetMinutes: number; responseDueAt: Date } } }> = [];
     let policy = { id: 'policy-p1', revision: 1, active: true, responseMinutes: 15, resolutionMinutes: 240 };
-    prismaMock.category = { findFirst: vi.fn().mockResolvedValue({ id: categoryId }) } as unknown as PrismaService['category'];
+    Object.assign(prismaMock, {
+      category: { findFirst: vi.fn().mockResolvedValue({ id: categoryId }) },
+    });
     prismaMock.$transaction = vi.fn((callback) => callback({
       slaPolicy: { findUnique: vi.fn(async () => policy) },
       ticket: { create: vi.fn(async ({ data }) => { saved.push(data); return data; }) },

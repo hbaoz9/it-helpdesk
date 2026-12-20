@@ -287,7 +287,12 @@ describe('SUP-06 Supervisor Dispatch, Technician Visibility, Audit, Notification
         }),
       );
       expect(unassignedMatches.map((t) => t.id)).toEqual([created.id]);
-      expect(unassignedMatches[0]?.sla?.overallStatus).toBe('ON_TRACK');
+      const unassignedMatch = unassignedMatches[0] as
+        | (typeof unassignedMatches)[number] & {
+            sla: { overallStatus: string } | null;
+          }
+        | undefined;
+      expect(unassignedMatch?.sla?.overallStatus).toBe('ON_TRACK');
       const dispatcherPage = await ticketsService.findAll(
         supervisor,
         TicketQueryDto.validate({
