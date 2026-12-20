@@ -11,6 +11,9 @@ async function bootstrap() {
     credentials: true,
   });
   app.enableShutdownHooks();
-  await app.listen(process.env.PORT ?? 3000);
+  const port = process.env.PORT ?? 3000;
+  const host = process.env.HOST;
+  if (host) await app.listen(port, host);
+  else await app.listen(port);
 }
 await bootstrap();
