@@ -95,14 +95,12 @@ describe('AppController & Auth (e2e)', () => {
       }
     >();
 
-    vi.spyOn(prismaService.user, 'findUnique').mockImplementation((args: {
-      where?: { email?: string; id?: string };
-    }) => {
+    vi.spyOn(prismaService.user, 'findUnique').mockImplementation((args) => {
       if (
         args?.where?.email === mockUser.email ||
         args?.where?.id === mockUser.id
       ) {
-        return Promise.resolve(mockUser) as ReturnType<
+        return Promise.resolve(mockUser) as unknown as ReturnType<
           typeof prismaService.user.findUnique
         >;
       }
@@ -111,48 +109,47 @@ describe('AppController & Auth (e2e)', () => {
       >;
     });
 
-    vi.spyOn(prismaService.session, 'create').mockImplementation((args: {
-      data: { userId: string; tokenHash: string; expiresAt: Date };
-    }) => {
+    vi.spyOn(prismaService.session, 'create').mockImplementation((args) => {
       const created = {
         id: '22222222-2222-4222-8222-222222222222',
-        userId: args.data.userId,
+        userId: args.data.userId!,
         tokenHash: args.data.tokenHash,
-        expiresAt: args.data.expiresAt,
+        expiresAt: new Date(args.data.expiresAt),
         revokedAt: null,
         createdAt: new Date(),
       };
       sessionsByHash.set(created.tokenHash, created);
-      return Promise.resolve(created) as ReturnType<
+      return Promise.resolve(created) as unknown as ReturnType<
         typeof prismaService.session.create
       >;
     });
 
-    vi.spyOn(prismaService.session, 'findUnique').mockImplementation((args: {
-      where: { tokenHash?: string };
-    }) => {
-      const found = args.where.tokenHash
-        ? sessionsByHash.get(args.where.tokenHash)
+    vi.spyOn(prismaService.session, 'findUnique').mockImplementation((args) => {
+      const hash = typeof args.where.tokenHash === 'string'
+        ? args.where.tokenHash
+        : undefined;
+      const found = hash
+        ? sessionsByHash.get(hash)
         : undefined;
       if (!found) {
-        return Promise.resolve(null) as ReturnType<
+        return Promise.resolve(null) as unknown as ReturnType<
           typeof prismaService.session.findUnique
         >;
       }
       return Promise.resolve({
         ...found,
         user: mockUser,
-      }) as ReturnType<typeof prismaService.session.findUnique>;
+      }) as unknown as ReturnType<typeof prismaService.session.findUnique>;
     });
 
-    vi.spyOn(prismaService.session, 'updateMany').mockImplementation((args: {
-      where?: { tokenHash?: string };
-      data: { revokedAt?: Date | null };
-    }) => {
-      const hash = args.where?.tokenHash;
+    vi.spyOn(prismaService.session, 'updateMany').mockImplementation((args) => {
+      const hash = typeof args.where?.tokenHash === 'string'
+        ? args.where.tokenHash
+        : undefined;
       const found = hash ? sessionsByHash.get(hash) : undefined;
-      if (found && found.revokedAt === null && args.data.revokedAt) {
-        found.revokedAt = args.data.revokedAt;
+      const revokedAt = args.data.revokedAt;
+      if (found && found.revokedAt === null && revokedAt instanceof Date) {
+        found.revokedAt = revokedAt;
         return Promise.resolve({ count: 1 }) as ReturnType<
           typeof prismaService.session.updateMany
         >;
