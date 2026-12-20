@@ -1,0 +1,23 @@
+{
+	admin off
+	skip_install_trust
+}
+
+{$SMARTDESK_SITE} {
+	bind {$SMARTDESK_BIND:0.0.0.0}
+	root * "{$SMARTDESK_FRONTEND_DIST}"
+
+	@api path /api/v1 /api/v1/*
+	handle @api {
+		reverse_proxy {$SMARTDESK_API_UPSTREAM:127.0.0.1:3000}
+	}
+
+	handle /assets/* {
+		file_server
+	}
+
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}
