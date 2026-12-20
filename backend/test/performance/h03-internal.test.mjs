@@ -3,18 +3,20 @@ import assert from 'node:assert/strict';
 import { internalConfig, assertInternalMetadata, runnerName, limits } from './h03-internal.mjs';
 const pins = {container:'smartdesk-h03-qa-pg17',volume:'smartdesk_h03_qa_pg17_data',network:'smartdesk-h03-qa-net',database:'sdbench',role:'sdbenchqa',host:'127.0.0.1',port:5435,serverPort:5432,serverHost:'172.20.0.2',clusterId:'123456789',image:'sha256:'+'a'.repeat(64),dataDirectory:'/var/lib/postgresql/data'};
 const dsn = 'postgresql://sdbenchqa:synthetic-only@127.0.0.1:5435/sdbench';
-test('internal endpoint is derived only from explicit validated H03 pins',()=>{
+await test('internal endpoint is derived only from explicit validated H03 pins',()=>{
   const u = new URL(internalConfig('sdbench-h03',dsn,pins));
   assert.equal(u.hostname,pins.serverHost); assert.equal(u.port,'5432');
   assert.equal(pins.host,'127.0.0.1');
 });
-for (const [name,opt,url,p] of [
+/** @type {[string, string | undefined, string | undefined, typeof pins][]} */
+const configCases = [
   ['missing opt-in',undefined,dsn,pins],['missing DSN','sdbench-h03',undefined,pins],
   ['H02 endpoint','sdbench-h03',dsn.replace('5435','5434'),pins],
   ['wrong role','sdbench-h03',dsn.replace('sdbenchqa:','sdmigrate:'),pins],
   ['external pin','sdbench-h03',dsn,{...pins,serverHost:'example.com'}],
   ['unpinned image','sdbench-h03',dsn,{...pins,image:'postgres:17'}],
-]) test('internal config refuses '+name,()=>assert.throws(()=>internalConfig(opt,url,p)));
+];
+for (const [name,opt,url,p] of configCases) await test('internal config refuses '+name,()=>assert.throws(()=>internalConfig(opt,url,p)));
 function fixture() {
   const runtime={dbId:'db',runnerId:'123456789012'+'a'.repeat(52),networkId:'net',image:'sha256:'+'b'.repeat(64)};
   const networks=ip=>({[pins.network]:{NetworkID:'net',IPAddress:ip,Gateway:''}});
@@ -29,7 +31,7 @@ function fixture() {
   return {db,net,runner,runtime,containers:[db,runner]};
 }
 const check=m=>assertInternalMetadata(m.db,m.net,m.runner,pins,m.runtime,m.containers);
-test('explicit two-peer internal topology accepted, no loopback publication required',()=>assert.equal(check(fixture()).runnerHost,'172.20.0.3'));
+await test('explicit two-peer internal topology accepted, no loopback publication required',()=>assert.equal(check(fixture()).runnerHost,'172.20.0.3'));
 for (const [name,change] of [
   ['wrong DB id',m=>m.db.Id='other'],['DB stopped',m=>m.db.State.Running=false],
   ['DB image',m=>m.db.Image='other'],['DB volume',m=>m.db.Mounts[0].Name='app'],
@@ -60,4 +62,4 @@ for (const [name,change] of [
   ['runner logs',m=>m.runner.HostConfig.LogConfig.Type='json-file'],
   ['shared volume',m=>m.containers.push({Id:'app',Mounts:[{Source:'/h03/data'}]})],
   ['missing metadata',m=>delete m.runner.NetworkSettings],
-]) test('internal metadata refuses '+name,()=>{const m=fixture();change(m);assert.throws(()=>check(m));});
+]) await test('internal metadata refuses '+name,()=>{const m=fixture();change(m);assert.throws(()=>check(m));});

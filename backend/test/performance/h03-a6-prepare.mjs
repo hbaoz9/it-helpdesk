@@ -57,7 +57,12 @@ try {
   if (inspect.status !== 0) throw Error('Image inspection failed');
   const image = JSON.parse(inspect.stdout)[0];
   if (image.Os !== 'linux' || image.Architecture !== 'amd64') throw Error('Image platform mismatch');
-  const record = { preparedAt: new Date().toISOString(), base, image: image.Id, platform: 'linux/amd64', lockSha256: hash(readFileSync(join(backend, 'package-lock.json'))), sourceSha256: hash(JSON.stringify(files.sort())), files: files.sort(), migrationEngine: 'locked @prisma/engines postinstall; engine checksum verified by Prisma downloader', network: 'preparation outside retained internal network' };
+  // Match the launcher's default string ordering when computing the attestation.
+  const sortedFiles = files.sort((a, b) => {
+    const left = String(a), right = String(b);
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+  const record = { preparedAt: new Date().toISOString(), base, image: image.Id, platform: 'linux/amd64', lockSha256: hash(readFileSync(join(backend, 'package-lock.json'))), sourceSha256: hash(JSON.stringify(sortedFiles)), files: sortedFiles, migrationEngine: 'locked @prisma/engines postinstall; engine checksum verified by Prisma downloader', network: 'preparation outside retained internal network' };
   writeFileSync(join(root, 'h03-final-image.json'), JSON.stringify(record, null, 2) + '\n');
   console.log(JSON.stringify({ result: 'PASS', image: image.Id, platform: record.platform, sourceSha256: record.sourceSha256, files: files.length }));
 } catch (error) { console.error(error.message); process.exitCode = 1; }

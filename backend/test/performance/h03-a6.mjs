@@ -75,6 +75,6 @@ try {
   check(); directory();
   const record = { checkedAt: new Date().toISOString(), image: image.image, sourceSha256: image.sourceSha256, limits, ...result };
   writeFileSync(join(root, 'h03-final-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + mode + (mode === 'benchmark' ? '-' + size + '-' + (concurrencies.length === 1 ? 'smoke' : 'matrix') : '') + '.json'), JSON.stringify(record, null, 2) + '\n', { flag: 'wx' });
-  console.log(JSON.stringify({ result: record.result, mode, image: image.image, schema: record.schema, counts: record.counts, migrationCount: record.migrationCount, cleanup: record.cleanup, cases: record.cases?.map(({ samples, ...summary }) => summary) }));
+  console.log(JSON.stringify({ result: record.result, mode, image: image.image, schema: record.schema, counts: record.counts, migrationCount: record.migrationCount, cleanup: record.cleanup, cases: record.cases?.map(({ samples: _samples, ...summary }) => summary) }));
 } catch (error) { console.error(error.message); process.exitCode = 1; }
 finally { if (owned && inspect(owned).State.Running) docker(['stop', '--time', '5', owned], undefined, 15000); }

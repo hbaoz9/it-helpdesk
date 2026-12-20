@@ -37,7 +37,7 @@ export function assertInternalMetadata(db, net, runner, pins, runtime, container
       !runner.HostConfig.SecurityOpt?.includes('no-new-privileges') ||
       runner.Config.Env.some(e => /^(DATABASE_URL|PGHOST|PGPORT|PGDATABASE|PGUSER|PGPASSWORD|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY)=/i.test(e))) refuse();
   const peers = Object.keys(net.Containers).sort();
-  if (JSON.stringify(peers) !== JSON.stringify([db.Id,runner.Id].sort()) ||
+  if (JSON.stringify(peers) !== JSON.stringify([db.Id,runner.Id].sort((a, b) => a < b ? -1 : a > b ? 1 : 0)) ||
       net.Containers[runner.Id].IPv4Address.split('/')[0] !== rn[pins.network].IPAddress) refuse();
   if (containers.some(c => c.Id !== db.Id && c.Mounts.some(m => m.Name === pins.volume || m.Source === data[0].Source))) refuse();
   return { runnerId: runner.Id, runnerHost: rn[pins.network].IPAddress, image: runner.Image, networkId: net.Id };

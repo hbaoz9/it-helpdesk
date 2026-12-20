@@ -16,10 +16,11 @@ export function fixtureManifest(size) {
 }
 export const fixtureTables = ['users', 'user_roles', 'sessions', 'tickets', 'ticket_sla'];
 export async function assertOwnership(client, manifest) {
+  const compareIds = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   const ids = { users: manifest.users, user_roles: manifest.userRoles, sessions: manifest.sessions, tickets: manifest.tickets, ticket_sla: manifest.slas };
   for (const table of fixtureTables) {
     const { rows } = await client.query(`SELECT id::text FROM "${table}" ORDER BY id`);
-    if (JSON.stringify(rows.map(r => r.id).sort()) !== JSON.stringify([...ids[table]].sort())) throw Error('Fixture ownership mismatch: ' + table);
+    if (JSON.stringify(rows.map(r => r.id).sort(compareIds)) !== JSON.stringify([...ids[table]].sort(compareIds))) throw Error('Fixture ownership mismatch: ' + table);
   }
   const linked = await client.query('SELECT id::text,code,requester_id::text,assignee_id::text FROM tickets ORDER BY id');
   const index = new Map(manifest.tickets.map((id, i) => [id, i]));
