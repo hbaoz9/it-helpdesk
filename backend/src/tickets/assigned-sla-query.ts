@@ -14,6 +14,7 @@ function buildTicketSlaCte(
   return Prisma.sql`
     WITH metrics AS (
       SELECT t.id, t.created_at, t.status::text AS ticket_status,
+        t.priority, t.assignee_id,
         s.response_due_at, s.resolution_due_at,
         s.first_response_at, t.resolved_at, t.closed_at,
         CASE
@@ -239,5 +240,16 @@ export function supervisorSlaCount(now: Date, query: TicketQueryDto) {
   return Prisma.sql`
     ${buildTicketSlaCte(supervisorConditions(query), now)}
     SELECT COUNT(*) AS total FROM ranked WHERE ${matching}
+  `;
+}
+
+export function supervisorDashboardCounts(now: Date) {
+  return Prisma.sql`
+    ${buildTicketSlaCte([], now)}
+    SELECT ticket_status AS status, priority::text AS priority,
+      overall_status AS "overallStatus", COUNT(*) AS total,
+      COUNT(*) FILTER (WHERE assignee_id IS NULL) AS unassigned
+    FROM ranked
+    GROUP BY ticket_status, priority, overall_status
   `;
 }
