@@ -6,6 +6,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { getRequesterTicketCount, getTickets } from '../../shared/api/tickets';
 import type { TicketPriority, TicketRecord, TicketStatus } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/useAuth';
+import { TicketSlaCell } from '../../shared/components/tickets/TicketSlaOverview';
 import { PRIORITY_METADATA, STATUS_METADATA } from './ticketMetadata';
 
 const PAGE_SIZE = 10;
@@ -96,6 +97,8 @@ export default function MyTicketsPage() {
       render: (value: TicketPriority) => <Tag color={PRIORITY_METADATA[value].color}>{PRIORITY_METADATA[value].label}</Tag> },
     { title: 'Trạng thái', dataIndex: 'status', width: 122,
       render: (value: TicketStatus) => <Tag color={STATUS_METADATA[value].color}>{STATUS_METADATA[value].label}</Tag> },
+    { title: 'Cam kết SLA', key: 'sla', width: 195, responsive: ['md'],
+      render: (_, ticket) => <TicketSlaCell ticket={ticket} /> },
     { title: 'Người xử lý', key: 'assignee', width: 125, responsive: ['lg'],
       render: (_, ticket) => ticket.assignee?.fullName ?? 'Chưa phân công' },
     { title: 'Ngày tạo', dataIndex: 'createdAt', width: 160, responsive: ['md'],

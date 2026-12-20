@@ -1,4 +1,5 @@
 import { Tag } from 'antd';
+import { TicketSlaCell } from '../../shared/components/tickets/TicketSlaOverview';
 import type {
   SlaHealthStatus,
   SupervisorSlaFilter,
@@ -109,61 +110,7 @@ export function renderSupervisorSlaCell(ticket: TicketRecord) {
       </div>
     );
   }
-
-  if (ticket.status === 'REJECTED' || ticket.sla.overallStatus === 'EXCLUDED') {
-    return (
-      <div className="iw-sla-cell">
-        <Tag color={SLA_STATUS_META.EXCLUDED.color}>
-          {SLA_STATUS_META.EXCLUDED.label}
-        </Tag>
-        <span className="iw-sla-deadline">Không áp dụng đo SLA</span>
-      </div>
-    );
-  }
-
-  if (isCompletedTicketStatus(ticket.status)) {
-    const completedAt = ticket.resolvedAt ?? ticket.closedAt;
-    if (ticket.sla.overallStatus === 'BREACHED') {
-      return (
-        <div className="iw-sla-cell">
-          <Tag color="volcano">Đã xong · Quá hạn lịch sử</Tag>
-          <span className="iw-sla-deadline">
-            Hoàn tất: {formatDateTimeVi(completedAt)}
-          </span>
-        </div>
-      );
-    }
-    return (
-      <div className="iw-sla-cell">
-        <Tag color={SLA_STATUS_META.MET.color}>{SLA_STATUS_META.MET.label}</Tag>
-        <span className="iw-sla-deadline">
-          Hoàn tất: {formatDateTimeVi(completedAt)}
-        </span>
-      </div>
-    );
-  }
-
-  const meta = SLA_STATUS_META[ticket.sla.overallStatus];
-  const needsResponse = !ticket.sla.firstResponseAt;
-  const nextLabel = needsResponse ? 'Hạn phản hồi' : 'Hạn giải quyết';
-  const nextDue = needsResponse
-    ? ticket.sla.responseDueAt
-    : ticket.sla.resolutionDueAt;
-  const deadlineClass =
-    ticket.sla.overallStatus === 'BREACHED'
-      ? 'iw-sla-deadline is-breached'
-      : ticket.sla.overallStatus === 'AT_RISK'
-        ? 'iw-sla-deadline is-risk'
-        : 'iw-sla-deadline';
-
-  return (
-    <div className="iw-sla-cell">
-      <Tag color={meta.color}>{meta.label}</Tag>
-      <span className={deadlineClass}>
-        {nextLabel}: {formatDateTimeVi(nextDue)}
-      </span>
-    </div>
-  );
+  return <TicketSlaCell ticket={ticket} />;
 }
 
 const AUDIT_ACTION_META: Record<string, { label: string; color: string }> = {
