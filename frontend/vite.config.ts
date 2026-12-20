@@ -37,7 +37,7 @@ export default defineConfig({
               name: 'vendor-antd',
               test: /node_modules[\\/](antd|@ant-design|@rc-component|rc-)/,
               priority: 15,
-              maxSize: 440 * 1024,
+              // Size-splitting this group can produce a circular class initialization at startup.
             },
           ],
         },
