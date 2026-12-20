@@ -37,11 +37,13 @@ import type {
 import {
   computeTicketSla,
   type PersistedSlaTarget,
+  type SlaHealthStatus,
   type TicketSlaSnapshot,
 } from './ticket-sla.js';
 import {
   assignedSlaPage,
   assignedSlaSummary,
+  supervisorDashboardCounts,
   supervisorSlaCount,
   supervisorSlaPage,
 } from './assigned-sla-query.js';
@@ -846,32 +848,35 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
         id: true,
         fullName: true,
         email: true,
-        assignedTickets: {
-          select: { status: true },
-        },
       },
       orderBy: { fullName: 'asc' },
     });
 
+    if (technicians.length === 0) return [];
+
+    const groups = await this.prisma.ticket.groupBy({
+      by: ['assigneeId', 'status'],
+      where: { assigneeId: { in: technicians.map(({ id }) => id) } },
+      _count: { _all: true },
+    });
+    const countsByTechnician = new Map<string, Partial<Record<TicketStatus, number>>>();
+    for (const { assigneeId, status, _count } of groups) {
+      if (assigneeId === null) continue;
+      const counts = countsByTechnician.get(assigneeId) ?? {};
+      counts[status] = _count._all;
+      countsByTechnician.set(assigneeId, counts);
+    }
+
     return technicians.map((tech) => {
-      let assignedCount = 0;
-      let inProgressCount = 0;
-      let waitingRequesterCount = 0;
-      let resolvedCount = 0;
-      let closedCount = 0;
-
-      for (const ticket of tech.assignedTickets) {
-        if (ticket.status === 'ASSIGNED') assignedCount++;
-        else if (ticket.status === 'IN_PROGRESS') inProgressCount++;
-        else if (ticket.status === 'WAITING_REQUESTER') waitingRequesterCount++;
-        else if (ticket.status === 'RESOLVED') resolvedCount++;
-        else if (ticket.status === 'CLOSED') closedCount++;
-      }
-
+      const {
+        ASSIGNED: assignedCount = 0,
+        IN_PROGRESS: inProgressCount = 0,
+        WAITING_REQUESTER: waitingRequesterCount = 0,
+        RESOLVED: resolvedCount = 0,
+        CLOSED: closedCount = 0,
+      } = countsByTechnician.get(tech.id) ?? {};
       return {
-        id: tech.id,
-        fullName: tech.fullName,
-        email: tech.email,
+        ...tech,
         activeAssignedCount:
           assignedCount + inProgressCount + waitingRequesterCount,
         assignedCount,
@@ -1491,19 +1496,14 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     now = new Date(),
   ): Promise<SupervisorDashboardSummary> {
     this.requireSupervisor(user);
-    const [tickets, workloadByTechnician] = await Promise.all([
-      this.prisma.ticket.findMany({
-        select: {
-          id: true,
-          assigneeId: true,
-          priority: true,
-          status: true,
-          createdAt: true,
-          resolvedAt: true,
-          closedAt: true,
-          ticketSla: { include: { slaPolicy: { select: { priority: true } } } },
-        },
-      }),
+    const [groups, workloadByTechnician] = await Promise.all([
+      this.prisma.$queryRaw<{
+        status: TicketStatus;
+        priority: TicketPriority;
+        overallStatus: SlaHealthStatus | 'UNKNOWN';
+        total: bigint;
+        unassigned: bigint;
+      }[]>(supervisorDashboardCounts(now)),
       this.listTechnicians(user),
     ]);
 
@@ -1536,52 +1536,38 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
       activeUnknown: 0,
     };
 
+    let totalTickets = 0;
     let unassignedCount = 0;
-    let triageQueueCount = 0;
+    for (const group of groups) {
+      const { status, priority, overallStatus } = group;
+      const count = Number(group.total);
+      const isOpen = OPEN_TICKET_STATUSES.includes(status);
+      totalTickets += count;
+      byStatus[status] += count;
+      byPriority[priority] += count;
+      if (isOpen) unassignedCount += Number(group.unassigned);
 
-    for (const ticket of tickets) {
-      byStatus[ticket.status]++;
-      byPriority[ticket.priority]++;
-
-      const isOpen = OPEN_TICKET_STATUSES.includes(ticket.status);
-      const isCompleted =
-        ticket.status === 'RESOLVED' || ticket.status === 'CLOSED';
-
-      if (!ticket.assigneeId && isOpen) {
-        unassignedCount++;
-      }
-      if (ticket.status === 'NEW' || ticket.status === 'TRIAGED') {
-        triageQueueCount++;
-      }
-
-      if (!this.hasSlaSnapshot(ticket.ticketSla)) {
-        sla.unknown++;
-        if (isOpen) {
-          sla.activeUnknown++;
-        }
-        continue;
-      }
-
-      const slaSnap = computeTicketSla(ticket, ticket.ticketSla, now);
-
-      if (ticket.status === 'REJECTED' || slaSnap.overallStatus === 'EXCLUDED') {
-        sla.excluded++;
-      } else if (isCompleted) {
-        // Completed (RESOLVED / CLOSED) tickets must never be counted into active
-        // onTrack / atRisk / breached SLA risk counters.
-        if (slaSnap.overallStatus === 'MET') sla.met++;
-        else if (slaSnap.overallStatus === 'BREACHED') sla.completedBreached++;
-        else sla.excluded++;
-      } else if (slaSnap.overallStatus === 'BREACHED') {
-        sla.breached++;
-      } else if (slaSnap.overallStatus === 'AT_RISK') {
-        sla.atRisk++;
-      } else if (slaSnap.overallStatus === 'ON_TRACK') {
-        sla.onTrack++;
-      } else if (slaSnap.overallStatus === 'MET') {
-        sla.met++;
-      } else {
-        sla.excluded++;
+      switch (overallStatus) {
+        case 'UNKNOWN':
+          sla.unknown += count;
+          if (isOpen) sla.activeUnknown += count;
+          break;
+        case 'EXCLUDED':
+          sla.excluded += count;
+          break;
+        case 'BREACHED':
+          if (isOpen) sla.breached += count;
+          else sla.completedBreached += count;
+          break;
+        case 'MET':
+          sla.met += count;
+          break;
+        case 'AT_RISK':
+          sla.atRisk += count;
+          break;
+        case 'ON_TRACK':
+          sla.onTrack += count;
+          break;
       }
     }
 
@@ -1590,9 +1576,9 @@ export class TicketsService implements OnApplicationBootstrap, OnModuleDestroy {
     const resolvedCount = byStatus.RESOLVED + byStatus.CLOSED;
 
     return {
-      totalTickets: tickets.length,
+      totalTickets,
       unassignedCount,
-      triageQueueCount,
+      triageQueueCount: byStatus.NEW + byStatus.TRIAGED,
       inProgressCount,
       resolvedCount,
       byStatus,

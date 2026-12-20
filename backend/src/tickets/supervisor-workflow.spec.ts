@@ -792,81 +792,39 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
       }
     });
 
-    it('aggregates real ticket counts, SLA status, and technician workload for Dashboard V1', async () => {
-      const createdAt = new Date('2026-11-20T08:00:00.000Z');
+    it('combines database aggregates without fetching individual tickets', async () => {
       const now = new Date('2026-11-20T08:20:00.000Z');
+      const queryRaw = vi.fn().mockResolvedValue([
+        { status: 'NEW', priority: 'P1', overallStatus: 'BREACHED', total: 2n, unassigned: 1n },
+        { status: 'IN_PROGRESS', priority: 'P3', overallStatus: 'ON_TRACK', total: 1n, unassigned: 0n },
+        { status: 'CLOSED', priority: 'P4', overallStatus: 'UNKNOWN', total: 1n, unassigned: 1n },
+        { status: 'REJECTED', priority: 'P4', overallStatus: 'EXCLUDED', total: 1n, unassigned: 1n },
+      ]);
+      const findMany = vi.fn();
+      const groupBy = vi.fn().mockResolvedValue([
+        { assigneeId: technician.id, status: 'IN_PROGRESS', _count: { _all: 1 } },
+        { assigneeId: technician.id, status: 'REJECTED', _count: { _all: 2 } },
+      ]);
       const service = serviceWith({
-        ticket: {
-          findMany: vi.fn().mockResolvedValue([
-            {
-              id: 't1',
-              requesterId: requester.id,
-              assigneeId: null,
-              priority: 'P1',
-              status: 'NEW',
-              createdAt,
-              resolvedAt: null,
-              closedAt: null,
-              ticketSla: {
-                policyRevision: 1, responseTargetMinutes: 15, resolutionTargetMinutes: 240,
-                responseDueAt: new Date('2026-11-20T08:15:00.000Z'),
-                resolutionDueAt: new Date('2026-11-20T12:00:00.000Z'),
-                firstResponseAt: null,
-              },
-            },
-            {
-              id: 't2',
-              requesterId: requester.id,
-              assigneeId: technician.id,
-              priority: 'P3',
-              status: 'IN_PROGRESS',
-              createdAt,
-              resolvedAt: null,
-              closedAt: null,
-              ticketSla: {
-                policyRevision: 1, responseTargetMinutes: 240, resolutionTargetMinutes: 1440,
-                responseDueAt: new Date('2026-11-20T12:00:00.000Z'),
-                resolutionDueAt: new Date('2026-11-21T08:00:00.000Z'),
-                firstResponseAt: new Date('2026-11-20T08:10:00.000Z'),
-              },
-            },
-            {
-              id: 'legacy', assigneeId: null, priority: 'P4', status: 'CLOSED',
-              createdAt, resolvedAt: null, closedAt: now, ticketSla: null,
-            },
-            {
-              id: 'rejected', assigneeId: null, priority: 'P4', status: 'REJECTED',
-              createdAt, resolvedAt: null, closedAt: null,
-              ticketSla: {
-                policyRevision: 1, responseTargetMinutes: 480, resolutionTargetMinutes: 4320,
-                responseDueAt: new Date('2026-11-20T16:00:00.000Z'),
-                resolutionDueAt: new Date('2026-11-23T08:00:00.000Z'),
-                firstResponseAt: null,
-              },
-            },
-          ]),
-        },
+        $queryRaw: queryRaw,
+        ticket: { findMany, groupBy },
         user: {
           findMany: vi.fn().mockResolvedValue([
-            {
-              id: technician.id,
-              fullName: technician.fullName,
-              email: technician.email,
-              assignedTickets: [{ status: 'IN_PROGRESS' }],
-            },
+            { id: technician.id, fullName: technician.fullName, email: technician.email },
+            { id: 'tech-idle', fullName: 'Tech Two', email: 'tech2@example.test' },
           ]),
         },
       });
 
       const dashboard = await service.getSupervisorDashboard(supervisor, now);
-      expect(dashboard.totalTickets).toBe(4);
+      expect(dashboard.totalTickets).toBe(5);
       expect(dashboard.unassignedCount).toBe(1);
-      expect(dashboard.triageQueueCount).toBe(1);
-      expect(dashboard.byStatus.NEW).toBe(1);
+      expect(dashboard.triageQueueCount).toBe(2);
+      expect(dashboard.byStatus.NEW).toBe(2);
       expect(dashboard.byStatus.IN_PROGRESS).toBe(1);
-      expect(dashboard.byPriority.P1).toBe(1);
+      expect(dashboard.byPriority.P1).toBe(2);
       expect(dashboard.byPriority.P3).toBe(1);
-      expect(dashboard.sla.breached).toBe(1);
+      expect(dashboard.sla.breached).toBe(2);
       expect(dashboard.sla.onTrack).toBe(1);
       expect(dashboard.sla.unknown).toBe(1);
       expect(dashboard.sla.excluded).toBe(1);
@@ -875,11 +833,23 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
       expect(dashboard.sla.activeUnknown).toBe(0);
       expect(dashboard.inProgressCount).toBe(1);
       expect(dashboard.resolvedCount).toBe(1);
+      expect(queryRaw).toHaveBeenCalledTimes(1);
+      expect(findMany).not.toHaveBeenCalled();
+      expect(groupBy).toHaveBeenCalledExactlyOnceWith({
+        by: ['assigneeId', 'status'],
+        where: { assigneeId: { in: [technician.id, 'tech-idle'] } },
+        _count: { _all: true },
+      });
       expect(dashboard.workloadByTechnician).toEqual([
         expect.objectContaining({
           id: technician.id,
           activeAssignedCount: 1,
           inProgressCount: 1,
+        }),
+        expect.objectContaining({
+          id: 'tech-idle',
+          activeAssignedCount: 0,
+          closedCount: 0,
         }),
       ]);
     });
@@ -935,62 +905,12 @@ describe('Supervisor Ticket Workflow, Dashboard & SLA Foundation', () => {
 
       // Dashboard aggregation must separate active open breaches from historical completed breaches
       const service = serviceWith({
-        ticket: {
-          findMany: vi.fn().mockResolvedValue([
-            // Active open AT_RISK ticket
-            {
-              id: 'open-at-risk',
-              assigneeId: technician.id,
-              priority: 'P2',
-              status: 'IN_PROGRESS',
-              createdAt: new Date('2026-11-22T07:35:00.000Z'),
-              resolvedAt: null,
-              closedAt: null,
-              ticketSla: {
-                policyRevision: 1,
-                responseTargetMinutes: 30,
-                resolutionTargetMinutes: 240,
-                responseDueAt: new Date('2026-11-22T08:05:00.000Z'),
-                resolutionDueAt: new Date('2026-11-22T11:35:00.000Z'),
-                firstResponseAt: null,
-              },
-            },
-            // Resolved ON TIME (even without firstResponseAt) -> sla.met
-            { ...resolvedEarly, assigneeId: technician.id, ticketSla: target },
-            // Closed AFTER resolutionDueAt -> historical completedBreached, NOT active sla.breached
-            {
-              id: 'closed-late',
-              assigneeId: technician.id,
-              priority: 'P2',
-              status: 'CLOSED',
-              createdAt,
-              resolvedAt: new Date('2026-11-20T15:00:00.000Z'),
-              closedAt: new Date('2026-11-21T09:00:00.000Z'),
-              ticketSla: {
-                ...target,
-                firstResponseAt: new Date('2026-11-20T08:10:00.000Z'),
-              },
-            },
-            // Open ticket with invalid (0-minute) SLA snapshot -> unknown + activeUnknown
-            {
-              id: 'invalid-sla',
-              assigneeId: null,
-              priority: 'P3',
-              status: 'NEW',
-              createdAt: now,
-              resolvedAt: null,
-              closedAt: null,
-              ticketSla: {
-                policyRevision: 1,
-                responseTargetMinutes: 0,
-                resolutionTargetMinutes: 0,
-                responseDueAt: now,
-                resolutionDueAt: now,
-                firstResponseAt: null,
-              },
-            },
-          ]),
-        },
+        $queryRaw: vi.fn().mockResolvedValue([
+          { status: 'IN_PROGRESS', priority: 'P2', overallStatus: 'AT_RISK', total: 1n, unassigned: 0n },
+          { status: 'RESOLVED', priority: 'P2', overallStatus: 'MET', total: 1n, unassigned: 0n },
+          { status: 'CLOSED', priority: 'P2', overallStatus: 'BREACHED', total: 1n, unassigned: 0n },
+          { status: 'NEW', priority: 'P3', overallStatus: 'UNKNOWN', total: 1n, unassigned: 1n },
+        ]),
         user: {
           findMany: vi.fn().mockResolvedValue([]),
         },
