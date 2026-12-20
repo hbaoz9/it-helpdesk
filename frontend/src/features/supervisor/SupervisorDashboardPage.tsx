@@ -125,6 +125,7 @@ const SupervisorDashboardPage = () => {
     searchParams.get('ticket'),
   );
   const [reloadTick, setReloadTick] = useState(0);
+  const [summaryReload, setSummaryReload] = useState(0);
   const listRequestId = useRef(0);
 
   // Sync deep-link ?ticket=<id> when navigating from notifications
@@ -139,21 +140,8 @@ const SupervisorDashboardPage = () => {
 
   const loadDashboardSummary = useCallback(() => {
     setDashboardLoading(true);
-    getSupervisorDashboard()
-      .then((dashResult) => {
-        setDashboard(dashResult);
-        setDashboardError(null);
-      })
-      .catch((cause: unknown) => {
-        setDashboardError(
-          cause instanceof Error
-            ? cause.message
-            : 'Không tải được dữ liệu tổng quan Dashboard',
-        );
-      })
-      .finally(() => {
-        setDashboardLoading(false);
-      });
+    setDashboardError(null);
+    setSummaryReload((value) => value + 1);
   }, []);
 
   useEffect(() => {
@@ -179,7 +167,7 @@ const SupervisorDashboardPage = () => {
     return () => {
       active = false;
     };
-  }, [reloadTick]);
+  }, [summaryReload]);
 
   useEffect(() => {
     let active = true;
@@ -209,6 +197,11 @@ const SupervisorDashboardPage = () => {
         ])
           .then(([ticketRows, total]) => {
             if (!active || reqId !== listRequestId.current) return;
+            const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+            if (page > lastPage) {
+              setPage(lastPage);
+              return;
+            }
             setTickets(ticketRows);
             setTotalTicketsCount(total);
             setTicketsError(null);
@@ -246,8 +239,9 @@ const SupervisorDashboardPage = () => {
   ]);
 
   const refreshAll = useCallback(() => {
+    loadDashboardSummary();
     setReloadTick((v) => v + 1);
-  }, []);
+  }, [loadDashboardSummary]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -472,7 +466,7 @@ const SupervisorDashboardPage = () => {
       )}
 
       {dashboardLoading ? (
-        <div style={{ textAlign: 'center', padding: 48 }}>
+        <div role="status" aria-label="Đang tải dữ liệu giám sát" style={{ textAlign: 'center', padding: 48 }}>
           <Spin size="large" tip="Đang tải dữ liệu giám sát..." />
         </div>
       ) : !dashboardError && dashboard ? (
@@ -806,7 +800,7 @@ const SupervisorDashboardPage = () => {
             {hasActiveFilters && (
               <Button onClick={resetFilters}>Đặt lại bộ lọc</Button>
             )}
-            <Button onClick={refreshAll}>Làm mới</Button>
+            <Button onClick={refreshAll} loading={ticketsLoading || dashboardLoading}>Làm mới</Button>
           </Space>
         </div>
 
@@ -814,6 +808,7 @@ const SupervisorDashboardPage = () => {
           <Col xs={24} lg={6}>
             <Input.Search
               allowClear
+              aria-label="Tìm Ticket giám sát"
               placeholder="Tìm mã Ticket, tiêu đề, người gửi, KTV..."
               value={searchQuery}
               onChange={(e) => {
@@ -824,6 +819,7 @@ const SupervisorDashboardPage = () => {
           </Col>
           <Col xs={24} sm={12} lg={4}>
             <Select
+              aria-label="Lọc trạng thái Ticket"
               style={{ width: '100%' }}
               value={statusFilter}
               options={SUPERVISOR_STATUS_OPTIONS}
@@ -836,6 +832,7 @@ const SupervisorDashboardPage = () => {
           </Col>
           <Col xs={24} sm={12} lg={4}>
             <Select
+              aria-label="Lọc mức ưu tiên Ticket"
               style={{ width: '100%' }}
               value={priorityFilter}
               options={SUPERVISOR_PRIORITY_OPTIONS}
@@ -847,6 +844,7 @@ const SupervisorDashboardPage = () => {
           </Col>
           <Col xs={24} sm={12} lg={5}>
             <Select
+              aria-label="Lọc người phụ trách Ticket"
               style={{ width: '100%' }}
               value={assigneeFilter}
               options={assigneeOptions}
@@ -858,6 +856,7 @@ const SupervisorDashboardPage = () => {
           </Col>
           <Col xs={24} sm={12} lg={5}>
             <Select
+              aria-label="Lọc tình trạng SLA"
               style={{ width: '100%' }}
               value={slaFilter}
               options={SUPERVISOR_SLA_FILTER_OPTIONS}
@@ -892,14 +891,14 @@ const SupervisorDashboardPage = () => {
             message="Không tải được danh sách Ticket"
             description={ticketsError}
             action={
-              <Button size="small" onClick={refreshAll}>
+              <Button size="small" onClick={() => setReloadTick((value) => value + 1)}>
                 Thử lại
               </Button>
             }
           />
         )}
 
-        <DataTable<TicketRecord>
+        {!ticketsError && <DataTable<TicketRecord>
           rowKey="id"
           loading={ticketsLoading}
           columns={ticketColumns}
@@ -929,7 +928,7 @@ const SupervisorDashboardPage = () => {
               <Empty description="Hệ thống chưa có Ticket nào." />
             ),
           }}
-        />
+        />}
       </div>
 
       <SupervisorWorkbenchDrawer
