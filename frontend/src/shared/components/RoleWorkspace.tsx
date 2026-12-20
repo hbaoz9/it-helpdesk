@@ -14,7 +14,7 @@ export function RoleBanner({ title, description, action }: {
         <p>{description}</p>
         {action}
       </div>
-      <img src={illustration} alt="" />
+      <img src={illustration} alt="" decoding="async" />
     </header>
   );
 }
