@@ -1,6 +1,6 @@
 import DataTable from '../../shared/components/DataTable';
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Card, Col, Empty, Input, Row, Select, Space, Spin, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { getRequesterTicketCount, getTickets } from '../../shared/api/tickets';
@@ -22,15 +22,14 @@ const priorityOptions = [
 export default function MyTicketsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedStatus = searchParams.get('status');
+  const status = requestedStatus && Object.hasOwn(STATUS_METADATA, requestedStatus)
+    ? requestedStatus as TicketStatus
+    : 'ALL';
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<'ALL' | TicketStatus>(() =>
-    requestedStatus && Object.hasOwn(STATUS_METADATA, requestedStatus)
-      ? requestedStatus as TicketStatus
-      : 'ALL',
-  );
+  const [previousStatus, setPreviousStatus] = useState(status);
   const [priority, setPriority] = useState<'ALL' | TicketPriority>('ALL');
   const [page, setPage] = useState(1);
   const [tickets, setTickets] = useState<TicketRecord[]>([]);
@@ -38,6 +37,12 @@ export default function MyTicketsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
+
+  if (status !== previousStatus) {
+    setPreviousStatus(status);
+    setPage(1);
+    setLoading(true);
+  }
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -60,18 +65,24 @@ export default function MyTicketsPage() {
       priority: priority === 'ALL' ? undefined : priority,
       limit: PAGE_SIZE,
     };
-    Promise.all([
+    void Promise.all([
       getTickets({ ...filters, page }),
       getRequesterTicketCount(filters),
     ]).then(([current, count]) => {
       if (!active) return;
+      const lastPage = Math.max(1, Math.ceil(count / PAGE_SIZE));
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
       setTickets(current);
       setTotal(count);
       setError(null);
+      setLoading(false);
     }).catch((cause: unknown) => {
-      if (active) setError(cause instanceof Error ? cause.message : 'Không tải được yêu cầu.');
-    }).finally(() => {
-      if (active) setLoading(false);
+      if (!active) return;
+      setError(cause instanceof Error ? cause.message : 'Không tải được yêu cầu.');
+      setLoading(false);
     });
     return () => { active = false; };
   }, [search, status, priority, page, retry, user?.id]);
@@ -90,7 +101,7 @@ export default function MyTicketsPage() {
 
   const columns: ColumnsType<TicketRecord> = [
     { title: 'Mã yêu cầu', dataIndex: 'code', width: 133,
-      render: (code: string) => <Typography.Text strong className="requester-code">{code}</Typography.Text> },
+      render: (code: string, ticket) => <Link className="requester-code" to={`/requester/tickets/${ticket.id}`}>{code}</Link> },
     { title: 'Nội dung', dataIndex: 'title', className: 'sd-table-main-cell',
       render: (title: string, ticket) => <div><Typography.Text strong>{title}</Typography.Text><br /><Typography.Text type="secondary">{ticket.category.name}</Typography.Text></div> },
     { title: 'Ưu tiên', dataIndex: 'priority', width: 100,
@@ -115,13 +126,20 @@ export default function MyTicketsPage() {
     <Card className="requester-card">
       <Row gutter={[12, 12]} className="requester-filters">
         <Col xs={24} md={10}><Input.Search allowClear aria-label="Tìm yêu cầu" placeholder="Tìm theo mã, tiêu đề hoặc mô tả" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} /></Col>
-        <Col xs={24} sm={12} md={7}><Select aria-label="Lọc trạng thái" style={{ width: '100%' }} value={status} options={statusOptions} onChange={(value) => { setLoading(true); setStatus(value as typeof status); setPage(1); }} /></Col>
+        <Col xs={24} sm={12} md={7}>
+          <Select aria-label="Lọc trạng thái" style={{ width: '100%' }} value={status} options={statusOptions} onChange={(value) => {
+            const next = new URLSearchParams(searchParams);
+            if (value === 'ALL') next.delete('status');
+            else next.set('status', value);
+            setSearchParams(next, { replace: true });
+          }} />
+        </Col>
         <Col xs={24} sm={12} md={7}><Select aria-label="Lọc ưu tiên" style={{ width: '100%' }} value={priority} options={priorityOptions} onChange={(value) => { setLoading(true); setPriority(value as typeof priority); setPage(1); }} /></Col>
       </Row>
-      {error && <Alert showIcon type="error" title="Không tải được yêu cầu" description={error} action={<Button onClick={() => { setLoading(true); setRetry((value) => value + 1); }}>Thử lại</Button>} />}
-      {loading ? <div className="requester-loading"><Spin /></div> : !error && <>
+      {!loading && error && <Alert showIcon type="error" title="Không tải được yêu cầu" description={error} action={<Button onClick={() => { setLoading(true); setRetry((value) => value + 1); }}>Thử lại</Button>} />}
+      {loading ? <div className="requester-loading" role="status" aria-label="Đang tải yêu cầu"><Spin /></div> : !error && <>
         <DataTable<TicketRecord> rowKey="id" columns={columns} dataSource={tickets} pagination={false} scroll={{ x: 890 }}
-          locale={{ emptyText: <Empty description="Chưa có yêu cầu phù hợp."><Button type="primary" onClick={() => navigate('/requester/tickets/new')}>Tạo yêu cầu</Button></Empty> }} />
+          locale={{ emptyText: <Empty description="Chưa có yêu cầu phù hợp." /> }} />
         <div className="requester-pager">
           <Typography.Text type="secondary">{total} yêu cầu · Trang {page}</Typography.Text>
           {(total > PAGE_SIZE || page > 1) && <Space><Button disabled={page === 1} onClick={() => { setLoading(true); setPage((value) => value - 1); }}>Trước</Button><Button disabled={page * PAGE_SIZE >= total} onClick={() => { setLoading(true); setPage((value) => value + 1); }}>Tiếp</Button></Space>}

@@ -1058,11 +1058,13 @@ export default function AdminHomePage() {
                         allowClear
                         prefix={<SearchOutlined />}
                         placeholder="Tìm theo họ tên hoặc email..."
+                        aria-label="Tìm tài khoản theo họ tên hoặc email"
                         value={userSearch}
                         onChange={(e) => setUserSearch(e.target.value)}
                         className="adm-search-input"
                       />
                       <Select<RoleCode | ''>
+                        aria-label="Lọc tài khoản theo vai trò"
                         value={userRoleFilter}
                         onChange={(val) => setUserRoleFilter(val)}
                         style={{ width: 210 }}
@@ -1075,6 +1077,7 @@ export default function AdminHomePage() {
                         ]}
                       />
                       <Select<'true' | 'false' | ''>
+                        aria-label="Lọc trạng thái tài khoản"
                         value={userActiveFilter}
                         onChange={(val) => setUserActiveFilter(val)}
                         style={{ width: 180 }}
@@ -1089,6 +1092,7 @@ export default function AdminHomePage() {
                       <Button
                         icon={<ReloadOutlined />}
                         onClick={() => void loadUsers()}
+                        loading={usersLoading}
                       >
                         Làm mới
                       </Button>

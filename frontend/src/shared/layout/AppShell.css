@@ -7,6 +7,40 @@
 
 .smartdesk-shell { font-family: var(--sd-font); }
 
+.smartdesk-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 12px;
+  z-index: 2000;
+  padding: 10px 16px;
+  border-radius: var(--sd-control-radius);
+  background: var(--sd-surface);
+  color: var(--sd-text);
+  transform: translateY(-180%);
+}
+
+.smartdesk-skip-link:focus {
+  transform: translateY(0);
+  outline: 2px solid var(--sd-brand);
+}
+
+.smartdesk-shell .ant-table-wrapper {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.smartdesk-shell .ant-table-content {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+@media (max-width: 575px) {
+  .smartdesk-shell .ant-pagination {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+}
+
 .smartdesk-sider.ant-layout-sider {
   position: sticky;
   top: 0;

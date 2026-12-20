@@ -457,6 +457,7 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
   return (
     <Layout className={isRequester ? 'smartdesk-shell smartdesk-shell--requester' : 'smartdesk-shell'} style={shellTokenStyle}>
       {contextHolder}
+      <a className="smartdesk-skip-link" href="#workspace-content">Đi đến nội dung chính</a>
       <Sider width={224} collapsedWidth={64} collapsed={sidebarCollapsed} className="smartdesk-sider">
         {renderSidebar(sidebarCollapsed)}
       </Sider>
@@ -494,10 +495,11 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
                 <BrandMark size={26} />
               </span>
             )}
-            <span className="smartdesk-breadcrumb">
-              <span className="smartdesk-breadcrumb-prefix">{workspaces[workspace].label} / </span>
+            <nav className="smartdesk-breadcrumb" aria-label="Vị trí hiện tại">
+              <Link className="smartdesk-breadcrumb-prefix" to={workspaces[workspace].path}>{workspaces[workspace].label}</Link>
+              <span aria-hidden="true"> / </span>
               <strong>{selected?.label ?? 'Chi tiết Ticket'}</strong>
-            </span>
+            </nav>
           </div>
           {workspace === 'requester' && <GlobalQuickSearch />}
           <div className="smartdesk-header-actions">
@@ -558,7 +560,7 @@ export default function AppShell({ workspace }: { workspace: Workspace }) {
             </Dropdown>
           </div>
         </Header>
-        <Content className="smartdesk-content">
+        <Content id="workspace-content" role="main" tabIndex={-1} className="smartdesk-content">
           <Outlet
             context={isRequester
               ? { openAiChat, registerAiDraftHandler } satisfies RequesterAiOutletContext
