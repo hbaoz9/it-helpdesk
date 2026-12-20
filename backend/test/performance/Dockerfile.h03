@@ -1,0 +1,8 @@
+ARG BASE
+FROM ${BASE}
+WORKDIR /opt/h03
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=0 --fetch-timeout=30000 && npm cache clean --force
+COPY h03-target.mjs h03-internal.mjs h03-runtime-check.mjs ./
+USER 1000:1000
+CMD ["node", "-e", "setInterval(()=>{},1000)"]
