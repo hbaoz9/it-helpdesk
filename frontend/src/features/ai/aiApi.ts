@@ -8,9 +8,10 @@ export interface AiAssistResult {
   escalationAdvice: string;
 }
 
-export function assistWithAi(description: string): Promise<AiAssistResult> {
+export function assistWithAi(description: string, signal?: AbortSignal): Promise<AiAssistResult> {
   return apiRequest('/ai/assist', {
     method: 'POST',
     body: JSON.stringify({ description }),
+    signal,
   });
 }
