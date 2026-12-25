@@ -1,6 +1,7 @@
 import type { Session } from 'electron';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgentUser } from '../shared/contracts.js';
+import type { AgentRemoteSession, AgentUser, LiveSessionState } from '../shared/contracts.js';
+import { AgentApiClient, AgentApiError } from './agent-api.js';
 import { AgentController } from './agent-controller.js';
 import {
   RemoteInputExecutor,
@@ -32,6 +33,61 @@ class NoOpInputPort implements NativeInputPort {
 describe('AgentController login cleanup', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('cleans up on a terminal signaling conflict and cannot enable control from a late grant', async () => {
+    vi.useFakeTimers();
+    const active = { id: 'session-1', deviceId: 'device-1', status: 'IN_PROGRESS' } as AgentRemoteSession;
+    const streaming = { sessionId: active.id, streaming: true, remoteControlEnabled: false } as LiveSessionState;
+    vi.spyOn(AgentApiClient.prototype, 'login').mockResolvedValue(user);
+    vi.spyOn(AgentApiClient.prototype, 'logout').mockResolvedValue();
+    vi.spyOn(AgentApiClient.prototype, 'listDevices').mockResolvedValue([
+      { id: active.deviceId, label: 'Device', osName: null, active: true, verificationStatus: 'VERIFIED' },
+    ]);
+    vi.spyOn(AgentApiClient.prototype, 'listSessions')
+      .mockImplementation(async (status) => status === 'IN_PROGRESS' ? [active] : []);
+    const earlierPoll = Promise.withResolvers<LiveSessionState>();
+    const getLiveState = vi.spyOn(AgentApiClient.prototype, 'getLiveState')
+      .mockReturnValueOnce(earlierPoll.promise).mockResolvedValue(streaming);
+    const grant = Promise.withResolvers<LiveSessionState>();
+    vi.spyOn(AgentApiClient.prototype, 'updateLiveSettings')
+      .mockImplementation(async (_, payload) => payload.remoteControlEnabled ? grant.promise : streaming);
+    const exchange = vi.spyOn(AgentApiClient.prototype, 'exchangeSignal');
+    const executor = new RemoteInputExecutor(new NoOpInputPort());
+    const enable = vi.spyOn(executor, 'enable');
+    const stop = vi.fn();
+    const controller = new AgentController({} as Session, executor, () => {}, stop);
+    await controller.login({ apiBaseUrl: 'http://localhost:3000', email: user.email, password: 'fixture' });
+    try {
+      await controller.refresh();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getLiveState).toHaveBeenCalledOnce();
+      await controller.prepareScreenShare('source', { x: 0, y: 0, width: 1280, height: 720, scaleFactor: 1 });
+      earlierPoll.resolve({ ...streaming, streaming: false });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(controller.canCaptureScreen()).toBe(true);
+      await controller.confirmScreenShare();
+      const granting = controller.setRemoteControl(true);
+      exchange.mockRejectedValueOnce(new AgentApiError('Unauthorized', 403));
+      await expect(controller.exchangeSignal(active.id, {})).rejects.toThrow('Unauthorized');
+      expect(controller.getSnapshot().localScreenSharing).toBe(true);
+      exchange.mockRejectedValueOnce(new AgentApiError(
+        'Live web remote session is only available when status is APPROVED or IN_PROGRESS (current: CANCELLED)', 409,
+      ));
+      await expect(controller.exchangeSignal(active.id, {})).rejects.toThrow('CANCELLED');
+      grant.resolve({ ...streaming, remoteControlEnabled: true });
+      await granting;
+      expect(enable).not.toHaveBeenCalled();
+      expect(exchange.mock.calls[1]?.[2]?.aborted).toBe(true);
+      expect(stop).toHaveBeenCalledWith('Phiên hỗ trợ đã kết thúc.');
+      expect(controller.getSnapshot()).toMatchObject({
+        activeSession: null, live: null, localScreenSharing: false, localRemoteControl: false, error: null,
+      });
+    } finally {
+      await controller.logout();
+    }
   });
 
   it('distinguishes an unsigned session and an owned unverified device without calling inventory', async () => {

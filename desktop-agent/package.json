@@ -1,6 +1,6 @@
 {
   "name": "smartdesk-remote-agent",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "main": "dist/main/main.js",
@@ -16,7 +16,8 @@
     "build:renderer": "vite build",
     "build": "npm run typecheck && npm run clean:dist && npm run build:main && npm run build:preload && npm run build:renderer",
     "test": "vitest run",
-    "package:win": "npm run clean:release && npm run build && electron-builder --win nsis"
+    "package:win": "npm run build && electron-builder --win nsis",
+    "package:unpacked": "npm run build && electron-builder --dir --win"
   },
   "dependencies": {
     "@nut-tree-fork/nut-js": "4.2.6"
@@ -46,6 +47,7 @@
   "build": {
     "appId": "local.smartdesk.remoteagent",
     "productName": "SmartDesk Remote Agent",
+    "artifactName": "SmartDesk-Agent-${version}-${arch}.${ext}",
     "asar": true,
     "compression": "maximum",
     "directories": {

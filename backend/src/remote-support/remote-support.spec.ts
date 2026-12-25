@@ -902,6 +902,11 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
     await service.sendRemoteInput(
       TECH_ASSIGNED,
       SESSION_ID,
+      SendRemoteInputDto.validate({ kind: 'MOVE', xRatio: 0.9, yRatio: 0.8 }),
+    );
+    await service.sendRemoteInput(
+      TECH_ASSIGNED,
+      SESSION_ID,
       SendRemoteInputDto.validate({
         kind: 'TYPE_TEXT',
         text: 'private text',
@@ -911,11 +916,14 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
       REQUESTER_A,
       SESSION_ID,
       true,
+      false,
     );
     expect(queued.pendingInputs.map((input) => input.kind)).toEqual([
       'MOVE',
       'TYPE_TEXT',
     ]);
+    expect(queued.pendingInputs[0]).toMatchObject({ xRatio: 0.9, yRatio: 0.8 });
+    expect(queued.frameDataUrl).toBeNull();
     expect(queued.recentInputs.at(-1)).not.toHaveProperty('text');
     expect(queued.recentInputs.at(-1)).toHaveProperty(
       'textLength',
@@ -1045,6 +1053,44 @@ describe('RemoteSupportService (consent, device verification, concurrency and au
     expect(
       (await service.getLiveSessionState(TECH_ASSIGNED, SESSION_ID)).sessionId,
     ).toBe(SESSION_ID);
+  });
+
+  it('drops a late audited control grant after revocation and rejects signaling on terminal sessions', async () => {
+    const active = {
+      id: SESSION_ID,
+      ticketId: TICKET_ID,
+      requesterId: REQUESTER_A.id,
+      technicianId: TECH_ASSIGNED.id,
+      status: 'IN_PROGRESS',
+      ticket: { assigneeId: TECH_ASSIGNED.id },
+      device: { id: DEVICE_ID, active: true, verificationStatus: 'VERIFIED' },
+    };
+    mockPrisma.remoteSupportSession.findUnique.mockResolvedValue(active);
+    await service.updateLiveControlSettings(
+      REQUESTER_A, SESSION_ID, UpdateLiveControlSettingsDto.validate({ streaming: true }),
+    );
+    let releaseAudit!: () => void;
+    mockPrisma.auditLog.create.mockImplementationOnce(() => new Promise<void>((resolve) => { releaseAudit = resolve; }));
+    const grant = service.updateLiveControlSettings(
+      REQUESTER_A, SESSION_ID, UpdateLiveControlSettingsDto.validate({ remoteControlEnabled: true }),
+    );
+    await vi.waitFor(() => expect(releaseAudit).toBeTypeOf('function'));
+    await service.updateLiveControlSettings(
+      REQUESTER_A, SESSION_ID, UpdateLiveControlSettingsDto.validate({ remoteControlEnabled: false }),
+    );
+    releaseAudit();
+    expect((await grant).remoteControlEnabled).toBe(false);
+
+    const offered = await service.exchangeWebRtcSignal(REQUESTER_A, SESSION_ID,
+      WebRtcSignalDto.validate({ sdpOffer: { type: 'offer', sdp: 'v=0' } }));
+    const outdated = await service.exchangeWebRtcSignal(TECH_ASSIGNED, SESSION_ID,
+      WebRtcSignalDto.validate({ offerGeneration: offered.offerGeneration - 1, sdpAnswer: { type: 'answer', sdp: 'v=0' } }));
+    expect(outdated.sdpAnswer).toBeNull();
+    mockPrisma.remoteSupportSession.findUnique.mockResolvedValue({ ...active, status: 'CANCELLED' });
+    await expect(service.exchangeWebRtcSignal(TECH_ASSIGNED, SESSION_ID,
+      WebRtcSignalDto.validate({ p2pConnected: true }))).rejects.toMatchObject({
+      response: { code: 'REMOTE_SESSION_ENDED' },
+    });
   });
 
   it('limits queued control commands and revokes them when screen sharing stops', async () => {

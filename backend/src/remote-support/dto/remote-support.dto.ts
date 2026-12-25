@@ -782,6 +782,7 @@ export interface WebRtcIceCandidateInput {
 }
 
 export class WebRtcSignalDto {
+  offerGeneration?: number;
   sdpOffer?: { type: 'offer'; sdp: string };
   sdpAnswer?: { type: 'answer'; sdp: string };
   iceCandidate?: WebRtcIceCandidateInput;
@@ -795,6 +796,13 @@ export class WebRtcSignalDto {
 
     const record = input as Record<string, unknown>;
     const dto = new WebRtcSignalDto();
+    if (record.offerGeneration !== undefined) {
+      if (typeof record.offerGeneration !== 'number' ||
+          !Number.isSafeInteger(record.offerGeneration) || record.offerGeneration < 0) {
+        throw new BadRequestException('Invalid WebRTC offer generation');
+      }
+      dto.offerGeneration = record.offerGeneration;
+    }
     let hasField = false;
 
     if (record.sdpOffer !== undefined && record.sdpOffer !== null) {

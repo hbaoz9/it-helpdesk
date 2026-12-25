@@ -13,8 +13,11 @@ try {
   $os = Get-CimInstance -ClassName Win32_OperatingSystem -Property Caption,Version,BuildNumber,SystemDrive
   $result.osName = $os.Caption
   $result.osVersion = if ($os.Version -and $os.BuildNumber) { "$($os.Version) (build $($os.BuildNumber))" } else { $os.Version }
-  if ($os.SystemDrive -match '^[A-Za-z]:$') {
-    $volume = Get-CimInstance -ClassName Win32_LogicalDisk -Property Size,FreeSpace -Filter "DeviceID='$($os.SystemDrive)' AND DriveType=3"
+} catch {}
+try {
+  $drive = if ($os.SystemDrive) { $os.SystemDrive } else { $env:SystemDrive }
+  if ($drive -match '^[A-Za-z]:$') {
+    $volume = Get-CimInstance -ClassName Win32_LogicalDisk -Property Size,FreeSpace -Filter "DeviceID='$drive' AND DriveType=3"
     if ($null -ne $volume.Size) { $result.capacityBytes = [string]$volume.Size }
     if ($null -ne $volume.FreeSpace) { $result.freeBytes = [string]$volume.FreeSpace }
   }
@@ -32,9 +35,10 @@ async function windowsCim(signal: AbortSignal): Promise<unknown> {
   if (!systemRoot || !path.win32.isAbsolute(systemRoot)) return null;
   const executable = path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const { stdout } = await promisify(execFile)(executable, [
-    '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WINDOWS_PROBE,
+    '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand',
+    Buffer.from(WINDOWS_PROBE, 'utf16le').toString('base64'),
   ], { timeout: 6000, maxBuffer: 8192, windowsHide: true, signal, encoding: 'utf8' });
-  return JSON.parse(stdout) as unknown;
+  return JSON.parse(stdout.trim()) as unknown;
 }
 
 // Backend inventory DTO rejects text longer than 160 characters, so drop

@@ -354,6 +354,7 @@ export default function TicketRemoteSupportPanel({
         )}
         {canShare && mode === 'technician' && (
           <WebLiveRemoteConsole
+            key={active.id}
             sessionId={active.id}
             mode={mode}
             deviceLabel={active.deviceLabel}

@@ -239,10 +239,15 @@ export async function markAllNotificationsRead(): Promise<{
 export async function getLiveSessionState(
   sessionId: string,
   consumeInputs = false,
+  options?: { signal?: AbortSignal; includeFrame?: boolean },
 ): Promise<LiveSessionStateRecord> {
-  const qs = consumeInputs ? '?consumeInputs=true' : '';
+  const query = new URLSearchParams();
+  if (consumeInputs) query.set('consumeInputs', 'true');
+  if (options?.includeFrame === false) query.set('includeFrame', 'false');
+  const qs = query.size ? `?${query}` : '';
   const result = await apiRequest<{ live: LiveSessionStateRecord }>(
     `/remote-support/sessions/${sessionId}/live${qs}`,
+    { signal: options?.signal },
   );
   return result.live;
 }
@@ -253,12 +258,14 @@ export async function updateLiveControlSettings(
     streaming?: boolean;
     remoteControlEnabled?: boolean;
   },
+  signal?: AbortSignal,
 ): Promise<LiveSessionStateRecord> {
   const result = await apiRequest<{ live: LiveSessionStateRecord }>(
     `/remote-support/sessions/${sessionId}/live-settings`,
     {
       method: 'PATCH',
       body: JSON.stringify(payload),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5_000)]) : AbortSignal.timeout(5_000),
     },
   );
   return result.live;
@@ -267,12 +274,14 @@ export async function updateLiveControlSettings(
 export async function pushLiveFrame(
   sessionId: string,
   payload: { frameDataUrl: string; width: number; height: number },
+  signal?: AbortSignal,
 ): Promise<{ ok: true; frameUpdatedAt: number }> {
   return apiRequest<{ ok: true; frameUpdatedAt: number }>(
     `/remote-support/sessions/${sessionId}/live-frame`,
     {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(4_000)]) : AbortSignal.timeout(4_000),
     },
   );
 }
@@ -289,12 +298,14 @@ export async function sendRemoteInput(
     key?: RemoteInputKey;
     text?: string;
   },
+  signal?: AbortSignal,
 ): Promise<{ event: RemoteInputEventRecord }> {
   return apiRequest<{ event: RemoteInputEventRecord }>(
     `/remote-support/sessions/${sessionId}/live-input`,
     {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal,
     },
   );
 }
@@ -302,18 +313,21 @@ export async function sendRemoteInput(
 export async function exchangeWebRtcSignal(
   sessionId: string,
   payload: {
+    offerGeneration?: number;
     sdpOffer?: { type: 'offer'; sdp: string };
     sdpAnswer?: { type: 'answer'; sdp: string };
     iceCandidate?: WebRtcIceCandidateRecord;
     p2pConnected?: boolean;
     requestRenegotiate?: boolean;
   },
+  signal?: AbortSignal,
 ): Promise<WebRtcSignalSnapshotRecord> {
   const result = await apiRequest<{ webrtc: WebRtcSignalSnapshotRecord }>(
     `/remote-support/sessions/${sessionId}/webrtc-signal`,
     {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5_000)]) : AbortSignal.timeout(5_000),
     },
   );
   return result.webrtc;
