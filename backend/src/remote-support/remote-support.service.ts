@@ -157,6 +157,8 @@ export class RemoteSupportService {
 
   private static readonly INPUTS_PER_SECOND_LIMIT = 50;
   private static readonly PENDING_INPUTS_LIMIT = 100;
+  private static readonly POINTER_MAX_AGE_MS = 500;
+  private readonly liveRevocations = new WeakMap<LiveSessionStateSnapshot, number>();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -1231,12 +1233,6 @@ export class RemoteSupportService {
       );
     }
 
-    if (!ACTIVE_SESSION_STATUSES.includes(existing.status)) {
-      throw new ConflictException(
-        `Cannot cancel a session that is already ${existing.status}`,
-      );
-    }
-
     if (
       isSupervisor &&
       !isOwnerRequester &&
@@ -1246,6 +1242,14 @@ export class RemoteSupportService {
       throw new BadRequestException(
         'Supervisor cancellation of a remote session requires a reason of at least 3 characters',
       );
+    }
+
+    if (!ACTIVE_SESSION_STATUSES.includes(existing.status)) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'REMOTE_SESSION_ENDED',
+        message: 'Phiên hỗ trợ đã kết thúc.',
+      });
     }
 
     const cancelReason =
@@ -1333,6 +1337,7 @@ export class RemoteSupportService {
     user: AuthenticatedUser,
     sessionId: string,
     consumeInputs = false,
+    includeFrame = true,
   ): Promise<LiveSessionStateSnapshot> {
     const session = await this.assertLiveSessionAccess(user, sessionId);
     const state = this.getOrCreateLiveState(session.id);
@@ -1355,7 +1360,10 @@ export class RemoteSupportService {
     let pendingInputs: RemoteInputCommand[] = [];
     if (isOwnerRequester && consumeInputs) {
       if (canReceiveInputs) {
-        pendingInputs = [...state.pendingInputs];
+        const cutoff = Date.now() - RemoteSupportService.POINTER_MAX_AGE_MS;
+        pendingInputs = state.pendingInputs.filter(
+          (input) => input.kind !== 'MOVE' || input.createdAt >= cutoff,
+        );
         state.pendingInputs = [];
       } else {
         state.pendingInputs = [];
@@ -1366,6 +1374,7 @@ export class RemoteSupportService {
 
     return {
       ...state,
+      frameDataUrl: includeFrame ? state.frameDataUrl : null,
       pendingInputs,
     };
   }
@@ -1396,11 +1405,15 @@ export class RemoteSupportService {
 
     const wasStreaming = state.streaming;
     const hadRemoteControl = state.remoteControlEnabled;
+    const revision = this.liveRevocations.get(state) ?? 0;
     const stoppingStream = dto.streaming === false && wasStreaming;
     const revokingControl =
       (dto.remoteControlEnabled === false && hadRemoteControl) ||
       (stoppingStream && hadRemoteControl);
 
+    if (dto.streaming === false || dto.remoteControlEnabled === false) {
+      this.liveRevocations.set(state, revision + 1);
+    }
     if (stoppingStream) {
       state.streaming = false;
       state.frameDataUrl = null;
@@ -1444,7 +1457,10 @@ export class RemoteSupportService {
         { streaming: true, remoteControlEnabled: false },
         'Requester started screen sharing',
       );
-      state.streaming = true;
+      if (this.liveSessions.get(session.id) === state &&
+          (this.liveRevocations.get(state) ?? 0) === revision) {
+        state.streaming = true;
+      }
     }
 
     if (dto.remoteControlEnabled === true && !hadRemoteControl) {
@@ -1456,9 +1472,19 @@ export class RemoteSupportService {
         { streaming: true, remoteControlEnabled: true },
         'Requester granted remote control',
       );
-      state.remoteControlEnabled = true;
+      if (this.liveSessions.get(session.id) === state && state.streaming &&
+          (this.liveRevocations.get(state) ?? 0) === revision) {
+        state.remoteControlEnabled = true;
+      }
     }
 
+    if (this.liveSessions.get(session.id) !== state) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'REMOTE_SESSION_ENDED',
+        message: 'Phiên hỗ trợ không còn khả dụng.',
+      });
+    }
     return state;
   }
 
@@ -1554,8 +1580,10 @@ export class RemoteSupportService {
       rateLimit.count += 1;
     }
 
+    const replaceMove = dto.kind === 'MOVE' && state.pendingInputs.at(-1)?.kind === 'MOVE';
     if (
       dto.kind !== 'LASER' &&
+      !replaceMove &&
       state.pendingInputs.length >= RemoteSupportService.PENDING_INPUTS_LIMIT
     ) {
       throw new HttpException(
@@ -1582,13 +1610,11 @@ export class RemoteSupportService {
     state.recentInputs = [...state.recentInputs, eventRecord].slice(-100);
     if (dto.kind !== 'LASER') {
       const { executedOnOs: _executedOnOs, ...command } = eventRecord;
-      state.pendingInputs = [
-        ...state.pendingInputs,
-        {
-          ...command,
-          ...(dto.text !== undefined ? { text: dto.text } : {}),
-        },
-      ];
+      if (replaceMove) state.pendingInputs.pop();
+      state.pendingInputs.push({
+        ...command,
+        ...(dto.text !== undefined ? { text: dto.text } : {}),
+      });
     }
 
     return { event: eventRecord };
@@ -1619,12 +1645,21 @@ export class RemoteSupportService {
       );
     }
 
+    if (dto.sdpOffer && !isOwnerRequester) {
+      throw new ForbiddenException(
+        'Only the screen-sharing Requester can publish a WebRTC SDP Offer',
+      );
+    }
+    if (dto.sdpAnswer && !isOwnerTechnician) {
+      throw new ForbiddenException(
+        'Only the assigned Technician can publish a WebRTC SDP Answer',
+      );
+    }
+    if (dto.offerGeneration !== undefined && dto.offerGeneration !== state.webrtc.offerGeneration) {
+      // An authorized callback from a discarded peer must not touch the new offer.
+      return state.webrtc;
+    }
     if (dto.sdpOffer) {
-      if (!isOwnerRequester) {
-        throw new ForbiddenException(
-          'Only the screen-sharing Requester can publish a WebRTC SDP Offer',
-        );
-      }
       state.webrtc = {
         offerGeneration: state.webrtc.offerGeneration + 1,
         sdpOffer: dto.sdpOffer,
@@ -1637,11 +1672,6 @@ export class RemoteSupportService {
     }
 
     if (dto.sdpAnswer) {
-      if (!isOwnerTechnician) {
-        throw new ForbiddenException(
-          'Only the assigned Technician can publish a WebRTC SDP Answer',
-        );
-      }
       state.webrtc.sdpAnswer = dto.sdpAnswer;
     }
 
@@ -1789,9 +1819,11 @@ export class RemoteSupportService {
 
     if (session.status !== 'APPROVED' && session.status !== 'IN_PROGRESS') {
       this.clearLiveSessionState(session.id);
-      throw new ConflictException(
-        `Live web remote session is only available when status is APPROVED or IN_PROGRESS (current: ${session.status})`,
-      );
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'REMOTE_SESSION_ENDED',
+        message: 'Phiên hỗ trợ đã kết thúc.',
+      });
     }
 
     if (

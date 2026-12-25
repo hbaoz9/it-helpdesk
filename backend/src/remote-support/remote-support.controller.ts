@@ -210,11 +210,13 @@ export class RemoteSupportController {
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
     @Query('consumeInputs') consumeInputs?: string,
+    @Query('includeFrame') includeFrame?: string,
   ) {
     const live = await this.remoteSupportService.getLiveSessionState(
       request.user,
       id,
       consumeInputs === 'true',
+      includeFrame !== 'false',
     );
     return { live };
   }

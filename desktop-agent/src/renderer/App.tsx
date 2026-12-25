@@ -598,6 +598,7 @@ export default function App() {
   const ticketHeadingRef = useRef<HTMLHeadingElement>(null);
   const ticketCountRef = useRef<HTMLSpanElement>(null);
   const hiddenVideoRef = useRef<HTMLVideoElement>(null);
+  const frameInFlightRef = useRef<object | null>(null);
   const hiddenCanvasRef = useRef<HTMLCanvasElement>(null);
   const endTimersRef = useRef<number[]>([]);
   const rtcClientRef = useRef<AgentRtcClient | null>(null);
@@ -699,6 +700,7 @@ export default function App() {
       pushFrameTimerRef.current = null;
     }
     rtcClientRef.current?.stop();
+    frameInFlightRef.current = null;
     streamingSessionIdRef.current = null;
     const stream = mediaStreamRef.current;
     if (stream) {
@@ -724,6 +726,7 @@ export default function App() {
       const stream = mediaStreamRef.current;
       if (
         rtc?.isConnected ||
+        frameInFlightRef.current !== null ||
         streamingSessionIdRef.current !== sessionId ||
         !stream ||
         !video ||
@@ -735,7 +738,7 @@ export default function App() {
         return;
       }
 
-      const scale = Math.min(1, 1280 / video.videoWidth);
+      const scale = Math.min(1, 1280 / video.videoWidth, 720 / video.videoHeight);
       const width = Math.max(64, Math.round(video.videoWidth * scale));
       const height = Math.max(64, Math.round(video.videoHeight * scale));
       canvas.width = width;
@@ -744,13 +747,18 @@ export default function App() {
       if (!ctx) return;
       ctx.drawImage(video, 0, 0, width, height);
       const frameDataUrl = canvas.toDataURL('image/jpeg', 0.62);
+      const operation = {};
+      frameInFlightRef.current = operation;
       bridge
         .pushFrame(sessionId, { frameDataUrl, width, height })
         .catch((error: unknown) => {
-          if (!framePushFailedRef.current) {
+          if (frameInFlightRef.current === operation && !framePushFailedRef.current) {
             framePushFailedRef.current = true;
             setAgentError(getErrorMessage(error));
           }
+        })
+        .finally(() => {
+          if (frameInFlightRef.current === operation) frameInFlightRef.current = null;
         });
     },
     [bridge],
@@ -803,7 +811,7 @@ export default function App() {
       if (!next.localScreenSharing && mediaStreamRef.current && !isPreparingShareRef.current) {
         stopMediaStream();
       }
-      if (!session && mediaStreamRef.current) {
+      if (!session && (mediaStreamRef.current || isPreparingShareRef.current)) {
         stopMediaStream();
       }
       if (endSequencePhaseRef.current !== 'idle') {
@@ -842,10 +850,8 @@ export default function App() {
         }
       }
 
-      if (next.live && rtcClientRef.current) {
-        rtcClientRef.current.sync(next.live.webrtc).catch((error: unknown) => {
-          setAgentError(getErrorMessage(error));
-        });
+      if (next.live && session.id === streamingSessionIdRef.current) {
+        void rtcClientRef.current?.sync(next.live.webrtc);
       }
     },
     [stopMediaStream],
@@ -1333,7 +1339,7 @@ export default function App() {
   );
 
   const handleSelectDisplaySource = async (source: DesktopCaptureSource) => {
-    if (!bridge || !isControlsActive || endSequencePhase !== 'idle') return;
+    if (!bridge || !isControlsActive || endSequencePhase !== 'idle' || isPreparingShareRef.current) return;
     const session = snapshot?.activeSession;
     if (!session || session.status !== 'IN_PROGRESS') {
       setAgentError('Chọn một màn hình hợp lệ trong phiên đang hỗ trợ.');
@@ -1347,25 +1353,29 @@ export default function App() {
     } catch (error) {
       if (shareRequestTokenRef.current === token) {
         isPreparingShareRef.current = false;
+        setAgentError(getErrorMessage(error));
       }
-      setAgentError(getErrorMessage(error));
       return;
     }
+    if (shareRequestTokenRef.current !== token) return;
 
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 30, max: 60 } },
+        video: {
+          width: { ideal: 1280, max: 1280 },
+          height: { ideal: 720, max: 720 },
+          frameRate: { ideal: 30, max: 30 },
+        },
         audio: false,
       });
     } catch (error) {
-      if (shareRequestTokenRef.current === token) {
-        isPreparingShareRef.current = false;
-        expectedStopRef.current = true;
-        await bridge.stopScreenShare().catch(() => {});
-        expectedStopRef.current = false;
-      }
+      if (shareRequestTokenRef.current !== token) return;
+      isPreparingShareRef.current = false;
       setAgentError(getErrorMessage(error));
+      expectedStopRef.current = true;
+      await bridge.stopScreenShare().catch(() => {});
+      expectedStopRef.current = false;
       return;
     }
 
@@ -1390,6 +1400,7 @@ export default function App() {
     }
 
     videoTrack.onended = () => {
+      if (shareRequestTokenRef.current !== token) return;
       pausedLocallyRef.current = false;
       void stopBridgeScreenShare(true);
     };
@@ -1405,11 +1416,10 @@ export default function App() {
       setTabletStage(4);
       applyBridgeSnapshot(next);
     } catch (error) {
-      if (shareRequestTokenRef.current === token) {
-        isPreparingShareRef.current = false;
-        await stopBridgeScreenShare();
-      }
+      if (shareRequestTokenRef.current !== token) return;
+      isPreparingShareRef.current = false;
       setAgentError(getErrorMessage(error));
+      await stopBridgeScreenShare();
       return;
     }
 
@@ -1418,12 +1428,13 @@ export default function App() {
         try {
           await rtcClientRef.current.start(session.id, stream);
         } catch (error) {
+          if (shareRequestTokenRef.current !== token) return;
           setAgentError(
             `Không tạo được WebRTC trực tiếp: ${getErrorMessage(error)}. Đang thử ảnh dự phòng.`,
           );
         }
       }
-      schedulePushFrame(session.id);
+      if (shareRequestTokenRef.current === token) schedulePushFrame(session.id);
     }
   };
 

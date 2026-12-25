@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentBridge } from '../../shared/contracts';
 import type { HardwareReading, InventoryPreview } from '../../shared/hardware';
-import { inventoryFailureMessage } from '../../shared/inventory-errors';
+import { inventoryFailureMessage, inventoryFailureMessages } from '../../shared/inventory-errors';
 import { formatHardwareGiB } from '../utils/hardwareCapacity';
 
 interface InventoryPanelProps {
@@ -91,7 +91,7 @@ export function InventoryPanel({ bridge, deviceId, deviceLabel, enabled, onError
   };
 
   const submitConfiguration = async () => {
-    if (!deviceId || !preview || !consented || busy) return;
+    if (!deviceId || !preview?.target || !consented || busy) return;
     setBusy(true);
     onError(null);
     try {
@@ -119,17 +119,19 @@ export function InventoryPanel({ bridge, deviceId, deviceLabel, enabled, onError
         <span className="shrink-0 font-mono-tech text-[9px] text-[#92400E]">Còn {secondsLeft}s</span>
       </header>
       <div data-testid="inventory-preview-scroll" tabIndex={0} aria-label="Chi tiết cấu hình" role="region" className="min-h-0 grow overflow-y-auto px-3 py-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2F4375]">
-        <p className="mb-1 font-display text-[10px] leading-snug text-[#516BA4] [overflow-wrap:anywhere]">Tài sản liên kết: <strong className="text-[#17243D]">{preview.target.assetTag} · {preview.target.assetName}</strong></p>
+        <p className="mb-1 font-display text-[10px] leading-snug text-[#516BA4] [overflow-wrap:anywhere]">{preview.target
+            ? <>Tài sản liên kết: <strong className="text-[#17243D]">{preview.target.assetTag} · {preview.target.assetName}</strong></>
+            : <span role="status">{inventoryFailureMessages[preview.syncBlockedReason]}</span>}</p>
         <HardwarePreview hardware={preview.hardware} />
       </div>
       <footer className="shrink-0 border-t border-[#E7EBF3] px-3 py-2">
-        <label className="flex items-start gap-2 font-display text-[10px] leading-snug text-[#2F4375]">
+        {preview.target && <label className="flex items-start gap-2 font-display text-[10px] leading-snug text-[#2F4375]">
           <input type="checkbox" className="mt-0.5 shrink-0" checked={consented} onChange={(event) => setConsented(event.target.checked)} disabled={busy} />
           Tôi đã đọc bản xem trước và đồng ý đồng bộ cấu hình này.
-        </label>
+        </label>}
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
           <button type="button" data-testid="btn-cancel-inventory" onClick={cancelPreview} disabled={busy} className="rounded-md bg-[#EAEFF8] px-3 py-1.5 font-display text-[10px] font-semibold text-[#2F4375] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#2F4375]">Hủy</button>
-          <button type="button" data-testid="btn-submit-inventory" onClick={() => void submitConfiguration()} disabled={!consented || busy} className="rounded-md bg-[#1B6B52] px-3 py-1.5 font-display text-[10px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-[#2F4375]">{busy ? 'Đang gửi...' : 'Đồng ý gửi'}</button>
+          {preview.target && <button type="button" data-testid="btn-submit-inventory" onClick={() => void submitConfiguration()} disabled={!consented || busy} className="rounded-md bg-[#1B6B52] px-3 py-1.5 font-display text-[10px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-[#2F4375]">{busy ? 'Đang gửi...' : 'Đồng ý gửi'}</button>}
         </div>
       </footer>
     </section>

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InventoryPreviewSession } from './inventory-preview.js';
+import type { Session } from 'electron';
+import { AgentApiClient, AgentApiError } from './agent-api.js';
 import type { HardwareReading, InventorySubmission, InventoryTarget } from '../shared/hardware.js';
 
 const fixedNow = 1_000_000;
@@ -29,6 +31,32 @@ async function prepare(revision = 0) {
 }
 
 describe('InventoryPreviewSession', () => {
+  it('previews real local fields on the HTTP LAN restriction, but cannot submit', async () => {
+    api.inventoryTarget.mockRejectedValue(new AgentApiError('Inventory requires HTTPS outside loopback.', 403));
+    const preview = await session.prepare(api, 'device-1', false);
+    expect(preview).toMatchObject({
+      target: null, syncBlockedReason: 'HTTPS_REQUIRED', hardware: { osName: 'Windows 11 Pro' },
+    });
+    expect(preview.hardware.hostname).toBeUndefined();
+    await expect(session.submit(api, 'device-1', preview.id, false)).rejects.toThrow('Bản xem trước không còn hợp lệ');
+    expect(api.submitInventory).not.toHaveBeenCalled();
+    api.inventoryTarget.mockRejectedValue(new AgentApiError('Forbidden', 403));
+    await expect(session.prepare(api, 'device-1', false)).rejects.toThrow('Forbidden');
+  });
+
+  it('previews on the actual LAN Agent client without making any inventory HTTP request', async () => {
+    vi.stubEnv('SMARTDESK_ALLOW_INSECURE_LAN', 'true');
+    const cookieGet = vi.fn();
+    const client = new AgentApiClient('http://192.168.1.25:3000', { cookies: { get: cookieGet } } as unknown as Session);
+    try {
+      const preview = await session.prepare(client, 'device-1', false);
+      expect(preview).toMatchObject({ target: null, syncBlockedReason: 'HTTPS_REQUIRED' });
+      await expect(session.submit(client, 'device-1', preview.id, false)).rejects.toThrow();
+      expect(cookieGet).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it('collects hardware once and exposes a preview bound to the target', async () => {
     const collect = vi.fn().mockResolvedValue(reading());
     const linked = new InventoryPreviewSession(collect);

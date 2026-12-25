@@ -261,6 +261,7 @@ export interface LiveInputPayload {
 }
 
 export interface WebRtcSignalPayload {
+  offerGeneration?: number;
   sdpOffer?: { type: 'offer'; sdp: string };
   sdpAnswer?: { type: 'answer'; sdp: string };
   iceCandidate?: WebRtcIceCandidate;

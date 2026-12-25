@@ -19,12 +19,16 @@ export interface InventoryTarget {
   lastSyncedAt: string | null;
 }
 
-export interface InventoryPreview {
+interface InventoryPreviewBase {
   id: string;
   expiresAt: number;
-  target: InventoryTarget;
   hardware: HardwareReading;
 }
+
+export type InventoryPreview = InventoryPreviewBase & (
+  | { target: InventoryTarget }
+  | { target: null; syncBlockedReason: 'HTTPS_REQUIRED' | 'ASSET_NOT_LINKED' }
+);
 
 export interface InventorySubmission {
   linkId: string;

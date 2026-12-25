@@ -1,5 +1,13 @@
 # SmartDesk Remote Agent
 
+## Quick demo packaging
+
+Run `npm run package:unpacked` for a Windows unpacked build without deleting
+existing release artifacts. Launch `release/win-unpacked/SmartDesk Remote Agent.exe`
+and keep the entire folder together. Packaging does not start services; live
+use still requires an authorized backend and verified device. Session, screen
+and control consent remain separate. Packaging is not a remote-session smoke test.
+
 Tài liệu này hướng dẫn cài đặt và dùng SmartDesk Remote Agent (ứng dụng chạy trên máy tính của nhân viên cần hỗ trợ). Ứng dụng này đăng nhập bằng tài khoản SmartDesk của Requester (nhân viên gửi phiếu hỗ trợ), nhận yêu cầu hỗ trợ cho đúng máy đã xác minh, chia sẻ màn hình khi người dùng chủ động bấm nút, và chỉ bật chuột/bàn phím từ xa khi người dùng tự cấp quyền.
 
 ## Yêu cầu
@@ -48,10 +56,10 @@ npm run package:win
 Sau khi chạy xong, bộ cài nằm ở:
 
 ```text
-desktop-agent/dist/SmartDesk Remote Agent Setup 1.0.0.exe
+desktop-agent/release/SmartDesk-Agent-<version>-x64.exe
 ```
 
-Chép bộ cài này sang máy Requester, mở tệp và làm theo hướng dẫn cài đặt. Nếu muốn dùng thư mục `dist/win-unpacked/` thay cho bộ cài, phải chép **toàn bộ thư mục** sang máy kia; không chép riêng `SmartDesk Remote Agent.exe` vì tệp chạy cần các tệp đi kèm trong thư mục đó.
+Chép bộ cài này sang máy Requester, mở tệp và làm theo hướng dẫn cài đặt. Nếu muốn dùng thư mục `release/win-unpacked/` thay cho bộ cài, phải chép **toàn bộ thư mục** sang máy kia; không chép riêng `SmartDesk Remote Agent.exe` vì tệp chạy cần các tệp đi kèm trong thư mục đó.
 
 Khi dùng bộ chạy đã đóng gói với địa chỉ HTTP của máy A, mở PowerShell tại thư mục đã cài ứng dụng, bật cờ rồi mở Agent:
 
@@ -79,3 +87,10 @@ Không cần bật cờ nếu Agent và Backend cùng chạy trên một máy ho
 - WebRTC (cách truyền hình ảnh trực tiếp giữa hai máy) hiện dùng STUN (dịch vụ giúp hai máy tìm đường kết nối) nhưng chưa cấu hình TURN (máy chủ chuyển tiếp hình ảnh). Một số mạng công ty có thể chặn đường truyền trực tiếp; khi đó ảnh dự phòng có thể chậm hoặc không đủ mượt.
 - Màn hình bảo vệ của Windows như UAC (màn hình hỏi quyền quản trị) không được bảo đảm sẽ chia sẻ. Không dùng Agent để thao tác với mật khẩu, dữ liệu nhạy cảm hoặc cửa sổ quản trị.
 - Kiểm tra tự động không thay thế việc thử chia sẻ màn hình và điều khiển chuột/bàn phím thật trên Windows.
+
+## Kiểm tra lại trên hai máy Windows
+
+1. Cài Agent mới trên máy Requester và dùng frontend/backend cùng bản sửa trên máy kỹ thuật viên. Với dữ liệu QA, bấm **Đọc cấu hình**: HTTP LAN chỉ xem cục bộ, không có nút gửi. Với HTTPS tin cậy và thiết bị đã liên kết tài sản, thử xem rồi đồng bộ bằng thao tác đồng ý riêng. Kiểm tra tên máy mặc định không được đọc và trường thiếu hiển thị là không có dữ liệu.
+2. Hủy hoặc hoàn tất phiên lúc đang chọn màn hình, đang kết nối WebRTC, và đang điều khiển. Kiểm tra hình dừng, chuột/bàn phím bị khóa, không còn phím bị giữ và Agent nhận được yêu cầu mới mà không cần khởi động lại. Kiểm tra nhật ký phiên/cấp-thu hồi quyền.
+3. Dùng nội dung thử có chuyển động, mở **Chẩn đoán kết nối** ở màn hình kỹ thuật viên. Ghi kênh hình (WebRTC hoặc ảnh dự phòng), độ phân giải, FPS, bitrate, mất gói, RTT, thời gian giải mã và bộ đệm. Quay cả hai màn hình cùng lúc để đo độ trễ hình thực; RTT không phải độ trễ hình. Mục tiêu khoảng 720p, 20–30 FPS và dưới 300 ms trên đường LAN trực tiếp nếu thiết bị/mạng đáp ứng.
+4. Thử di chuột nhanh, bấm, cuộn và nhấn/nhả phím trên nội dung QA. Thu hồi quyền trong lúc thao tác, xác nhận lệnh dừng ngay trên máy Requester; cấp lại quyền và thử tiếp. Thử cả màn hình phụ hoặc DPI khác nếu dùng khi bảo vệ.

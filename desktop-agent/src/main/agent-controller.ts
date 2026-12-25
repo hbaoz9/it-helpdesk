@@ -1,5 +1,5 @@
 import type { Session } from 'electron';
-import { AgentApiClient, AgentApiError } from './agent-api.js';
+import { AgentApiClient, AgentApiError, isTerminalSessionError } from './agent-api.js';
 import { InventoryOperationError } from '../shared/inventory-errors.js';
 import { RemoteInputExecutor } from './remote-input-executor.js';
 import { InventoryPreviewSession } from './inventory-preview.js';
@@ -28,6 +28,10 @@ export class AgentController {
   private selectedDeviceId: string | null = null;
   private pendingSessions: AgentRemoteSession[] = [];
   private activeSession: AgentRemoteSession | null = null;
+  private liveOperations = new AbortController();
+  private screenSettingsOperation: AbortSignal | null = null;
+  private sessionRefreshRevision = 0;
+  private controlRevision = 0;
   private liveState: LiveSessionState | null = null;
   private localScreenSharing = false;
   private localRemoteControl = false;
@@ -41,6 +45,7 @@ export class AgentController {
   private lastDeviceRefreshAt = 0;
   private lastLiveSuccessAt = 0;
   private remoteControlGrantInFlight = false;
+  private endingSession = false;
 
   constructor(
     private readonly cookieSession: Session,
@@ -133,7 +138,7 @@ export class AgentController {
     this.inventory.discard();
     const api = this.api;
     let cleanupError: unknown;
-    if (this.activeSession && this.localScreenSharing) {
+    if (this.activeSession && (this.localScreenSharing || this.capturePrepared)) {
       try {
         await this.stopScreenShare();
       } catch (error) {
@@ -161,12 +166,14 @@ export class AgentController {
           'Requester logged out of SmartDesk Remote Agent',
         );
       } catch (error) {
-        cleanupError = cleanupError
-          ? new AggregateError(
+        if (!isTerminalSessionError(error)) {
+          cleanupError = cleanupError
+            ? new AggregateError(
               [cleanupError, error],
               'Không thể kết thúc phiên trước khi đăng xuất.',
             )
-          : error;
+            : error;
+        }
       }
     }
 
@@ -201,11 +208,11 @@ export class AgentController {
   }
 
   async shutdown(): Promise<void> {
-    if (this.api && this.activeSession && this.localScreenSharing) {
+    if (this.api && this.activeSession && (this.localScreenSharing || this.capturePrepared)) {
       try {
         await this.stopScreenShare();
       } catch (error) {
-        this.error = this.errorMessage(error);
+        if (!isTerminalSessionError(error)) this.error = this.errorMessage(error);
       }
     } else {
       try {
@@ -326,27 +333,46 @@ export class AgentController {
     if (!sourceId || displayTarget.width < 1 || displayTarget.height < 1) {
       throw new Error('Chọn một màn hình hợp lệ trước khi chia sẻ.');
     }
+    if (this.screenSettingsOperation || this.localScreenSharing) {
+      throw new Error('Đang cập nhật chia sẻ màn hình. Vui lòng chờ.');
+    }
 
+    this.invalidateLiveOperations();
+    const operation = this.liveOperations.signal;
+    this.screenSettingsOperation = operation;
     this.capturePrepared = true;
     this.capturePreparedAt = Date.now();
     this.displayTarget = displayTarget;
     try {
-      this.liveState = await this.requireApi().updateLiveSettings(session.id, {
+      const live = await this.requireApi().updateLiveSettings(session.id, {
         streaming: true,
-      });
+      }, operation);
+      operation.throwIfAborted();
+      if (!live.streaming) throw new Error('Chia sẻ màn hình đã được dừng.');
+      this.liveState = live;
       this.lastLiveSuccessAt = Date.now();
       this.error = null;
       this.publishState();
     } catch (error) {
+      if (operation.aborted) throw error;
       this.capturePrepared = false;
       this.capturePreparedAt = 0;
       this.displayTarget = null;
+      await this.handleTerminalSessionError(error, session.id);
       throw error;
+    } finally {
+      if (this.screenSettingsOperation === operation) this.screenSettingsOperation = null;
     }
   }
 
+  canCaptureScreen(): boolean {
+    return !this.endingSession && this.activeSession?.status === 'IN_PROGRESS' &&
+      this.capturePrepared && Date.now() - this.capturePreparedAt <= 15_000 &&
+      this.liveState?.streaming === true;
+  }
+
   async confirmScreenShare(): Promise<AgentSnapshot> {
-    if (!this.capturePrepared || !this.activeSession) {
+    if (!this.canCaptureScreen()) {
       throw new Error('Chia sẻ màn hình chưa được chuẩn bị.');
     }
     this.localScreenSharing = true;
@@ -359,6 +385,9 @@ export class AgentController {
 
   async stopScreenShare(): Promise<void> {
     const session = this.activeSession;
+    this.invalidateLiveOperations();
+    const operation = this.liveOperations.signal;
+    this.screenSettingsOperation = operation;
     this.capturePrepared = false;
     this.capturePreparedAt = 0;
     this.displayTarget = null;
@@ -373,17 +402,22 @@ export class AgentController {
     }
     this.publishState();
 
-    if (session && this.api) {
-      try {
-        this.liveState = await this.api.updateLiveSettings(session.id, {
+    try {
+      if (session && this.api) {
+        const live = await this.api.updateLiveSettings(session.id, {
           streaming: false,
-        });
+        }, operation);
+        if (operation.aborted) return;
+        this.liveState = live;
         this.error = null;
-      } catch (error) {
-        this.error = this.errorMessage(error);
-        this.publishState();
-        throw error;
       }
+    } catch (error) {
+      if (operation.aborted || (session && await this.handleTerminalSessionError(error, session.id))) return;
+      this.error = this.errorMessage(error);
+      this.publishState();
+      throw error;
+    } finally {
+      if (this.screenSettingsOperation === operation) this.screenSettingsOperation = null;
     }
 
     this.publishState();
@@ -392,6 +426,8 @@ export class AgentController {
 
   async setRemoteControl(enabled: boolean): Promise<AgentSnapshot> {
     const session = this.requireActiveSession('IN_PROGRESS');
+    const operation = this.liveOperations.signal;
+    const revision = ++this.controlRevision;
     if (!this.localScreenSharing || !this.liveState?.streaming) {
       throw new Error(
         'Chia sẻ màn hình trước khi bật quyền điều khiển chuột/bàn phím.',
@@ -399,6 +435,7 @@ export class AgentController {
     }
 
     if (!enabled) {
+      this.remoteControlGrantInFlight = false;
       let releaseError: unknown;
       try {
         await this.lockRemoteControl();
@@ -407,10 +444,15 @@ export class AgentController {
       }
       this.publishState();
       try {
-        this.liveState = await this.requireApi().updateLiveSettings(session.id, {
+        if (operation.aborted || revision !== this.controlRevision) return this.getSnapshot();
+        const live = await this.requireApi().updateLiveSettings(session.id, {
           remoteControlEnabled: false,
-        });
+        }, operation);
+        if (operation.aborted || revision !== this.controlRevision) return this.getSnapshot();
+        this.liveState = live;
       } catch (error) {
+        if (operation.aborted || revision !== this.controlRevision ||
+            await this.handleTerminalSessionError(error, session.id)) return this.getSnapshot();
         this.error = this.errorMessage(error);
         this.publishState();
         throw error;
@@ -424,41 +466,56 @@ export class AgentController {
     this.assertSelectedVerifiedDevice(session.deviceId);
     this.remoteControlGrantInFlight = true;
     try {
-      this.liveState = await this.requireApi().updateLiveSettings(session.id, {
+      const live = await this.requireApi().updateLiveSettings(session.id, {
         remoteControlEnabled: true,
-      });
+      }, operation);
+      if (operation.aborted || revision !== this.controlRevision) return this.getSnapshot();
+      this.liveState = live;
+      if (!live.streaming || !live.remoteControlEnabled) return this.getSnapshot();
       this.inputExecutor.enable();
       this.localRemoteControl = true;
       this.error = null;
       this.publishState();
       return this.getSnapshot();
     } catch (error) {
+      if (operation.aborted || revision !== this.controlRevision ||
+          await this.handleTerminalSessionError(error, session.id)) return this.getSnapshot();
       await this.lockRemoteControl();
       this.error = this.errorMessage(error);
       this.publishState();
       throw error;
     } finally {
-      this.remoteControlGrantInFlight = false;
+      if (revision === this.controlRevision) this.remoteControlGrantInFlight = false;
     }
   }
 
   async cancelSession(): Promise<void> {
-    const session = this.requireActiveSession();
-    let stopError: unknown;
-    if (this.localScreenSharing) {
+    const session = this.activeSession;
+    if (!session || this.endingSession) return;
+    const api = this.requireApi();
+    this.endingSession = true;
+    this.sessionRefreshRevision += 1;
+    try {
+      let stopError: unknown;
       try {
-        await this.stopScreenShare();
+        if (this.localScreenSharing || this.capturePrepared || this.localRemoteControl) {
+          await this.stopScreenShare();
+        }
       } catch (error) {
         stopError = error;
       }
+      if (this.activeSession?.id === session.id) {
+        try {
+          await api.cancelSession(session.id, 'Requester ended the session in SmartDesk Remote Agent');
+        } catch (error) {
+          if (!isTerminalSessionError(error)) throw error;
+        }
+        await this.finishSession(session.id, 'Phiên hỗ trợ đã kết thúc.');
+      }
+      if (stopError) throw stopError;
+    } finally {
+      this.endingSession = false;
     }
-    await this.requireApi().cancelSession(
-      session.id,
-      'Requester ended the session in SmartDesk Remote Agent',
-    );
-    await this.refreshSessions();
-    this.publishState();
-    if (stopError) throw stopError;
   }
 
   async exchangeSignal(
@@ -469,7 +526,12 @@ export class AgentController {
     if (session.id !== sessionId || !this.localScreenSharing) {
       throw new Error('Không có quyền gửi tín hiệu cho phiên này.');
     }
-    return this.requireApi().exchangeSignal(sessionId, payload);
+    try {
+      return await this.requireApi().exchangeSignal(sessionId, payload, this.liveOperations.signal);
+    } catch (error) {
+      await this.handleTerminalSessionError(error, sessionId);
+      throw error;
+    }
   }
 
   async pushFrame(
@@ -480,24 +542,33 @@ export class AgentController {
     if (session.id !== sessionId || !this.localScreenSharing) {
       throw new Error('Không có quyền gửi hình ảnh cho phiên này.');
     }
-    await this.requireApi().pushFrame(sessionId, payload);
+    try {
+      await this.requireApi().pushFrame(sessionId, payload, this.liveOperations.signal);
+    } catch (error) {
+      await this.handleTerminalSessionError(error, sessionId);
+      throw error;
+    }
   }
 
   private async poll(): Promise<void> {
     if (!this.api || this.pollInFlight) return;
     this.pollInFlight = true;
+    const api = this.api;
     try {
       if (Date.now() - this.lastSessionRefreshAt >= SESSION_REFRESH_MS) {
         await this.refreshSessions();
       }
       if (Date.now() - this.lastDeviceRefreshAt >= DEVICE_REFRESH_MS) {
+        if (this.api !== api) return;
         await this.refreshDevices();
       }
-      if (this.activeSession?.status === 'IN_PROGRESS') {
+      if (this.api !== api) return;
+      if (!this.endingSession && !this.screenSettingsOperation && this.activeSession?.status === 'IN_PROGRESS') {
         await this.refreshLiveState(this.activeSession);
       }
       this.publishState();
     } catch (error) {
+      if (this.api !== api) return;
       this.error = this.errorMessage(error);
       const expired =
         error instanceof AgentApiError &&
@@ -533,7 +604,10 @@ export class AgentController {
   }
 
   private async refreshDevices(): Promise<void> {
-    this.devices = await this.requireApi().listDevices();
+    const api = this.requireApi();
+    const devices = await api.listDevices();
+    if (this.api !== api) return;
+    this.devices = devices;
     this.lastDeviceRefreshAt = Date.now();
     if (
       this.selectedDeviceId &&
@@ -552,11 +626,13 @@ export class AgentController {
 
   private async refreshSessions(): Promise<void> {
     const api = this.requireApi();
+    const revision = ++this.sessionRefreshRevision;
     const [requested, approved, inProgress] = await Promise.all([
       api.listSessions('REQUESTED'),
       api.listSessions('APPROVED'),
       api.listSessions('IN_PROGRESS'),
     ]);
+    if (this.api !== api || revision !== this.sessionRefreshRevision || this.endingSession) return;
     const deviceId = this.selectedDeviceId;
     const nextPending = requested;
     const nextActive =
@@ -570,11 +646,8 @@ export class AgentController {
       previous &&
       (!nextActive || previous.id !== nextActive.id)
     ) {
-      await this.stopAfterBackendLoss(
-        'Phiên hỗ trợ đã kết thúc.',
-        previous,
-        false,
-      );
+      await this.finishSession(previous.id, 'Phiên hỗ trợ đã kết thúc.');
+      if (this.api !== api || this.sessionRefreshRevision !== revision + 1) return;
     }
     this.pendingSessions = nextPending;
     this.activeSession = nextActive;
@@ -586,7 +659,18 @@ export class AgentController {
   private async refreshLiveState(
     session: AgentRemoteSession,
   ): Promise<void> {
-    const live = await this.requireApi().getLiveState(session.id, true);
+    const operation = this.liveOperations.signal;
+    const controlRevision = this.controlRevision;
+    const grantInFlight = this.remoteControlGrantInFlight;
+    let live: LiveSessionState;
+    try {
+      live = await this.requireApi().getLiveState(session.id, this.localRemoteControl, operation);
+    } catch (error) {
+      if (operation.aborted || await this.handleTerminalSessionError(error, session.id)) return;
+      throw error;
+    }
+    if (operation.aborted || this.activeSession?.id !== session.id ||
+        controlRevision !== this.controlRevision || (grantInFlight && !this.remoteControlGrantInFlight)) return;
     this.lastLiveSuccessAt = Date.now();
     this.error = null;
 
@@ -621,9 +705,12 @@ export class AgentController {
     ) {
       await this.requireApi().updateLiveSettings(session.id, {
         remoteControlEnabled: false,
+      }, operation).catch(async (error: unknown) => {
+        if (!operation.aborted && !await this.handleTerminalSessionError(error, session.id)) throw error;
       });
     }
 
+    if (operation.aborted || controlRevision !== this.controlRevision) return;
     this.liveState = { ...live, pendingInputs: [] };
     if (
       live.remoteControlEnabled &&
@@ -643,6 +730,7 @@ export class AgentController {
         try {
           await this.inputExecutor.execute(command, this.displayTarget);
         } catch (error) {
+          if (operation.aborted || controlRevision !== this.controlRevision) return;
           this.error = this.errorMessage(error);
           await this.stopAfterBackendLoss(
             'Lệnh điều khiển không thể thực hiện an toàn.',
@@ -672,7 +760,7 @@ export class AgentController {
           streaming: false,
         });
       } catch (error) {
-        this.error = this.errorMessage(error);
+        if (!await this.handleTerminalSessionError(error, session.id)) this.error = this.errorMessage(error);
       }
     }
     if (this.activeSession?.id === session?.id) {
@@ -680,7 +768,38 @@ export class AgentController {
     }
   }
 
+  private async handleTerminalSessionError(error: unknown, sessionId: string): Promise<boolean> {
+    if (!isTerminalSessionError(error)) return false;
+    await this.finishSession(sessionId, 'Phiên hỗ trợ đã kết thúc.');
+    return true;
+  }
+
+  private async finishSession(sessionId: string, reason: string): Promise<void> {
+    if (this.activeSession?.id !== sessionId) return;
+    this.sessionRefreshRevision += 1;
+    this.activeSession = null;
+    this.liveState = null;
+    this.error = null;
+    const locked = this.lockLocally(reason);
+    this.publishState();
+    try {
+      await locked;
+    } catch (error) {
+      this.error = this.errorMessage(error);
+      this.publishState();
+    }
+  }
+
+  private invalidateLiveOperations(): void {
+    this.liveOperations.abort();
+    this.liveOperations = new AbortController();
+    this.screenSettingsOperation = null;
+    this.controlRevision += 1;
+    this.remoteControlGrantInFlight = false;
+  }
+
   private async lockLocally(reason: string): Promise<void> {
+    this.invalidateLiveOperations();
     this.localScreenSharing = false;
     this.capturePrepared = false;
     this.capturePreparedAt = 0;
@@ -738,6 +857,7 @@ export class AgentController {
   }
 
   private async resetLocalState(): Promise<void> {
+    this.sessionRefreshRevision += 1;
     this.inventory.discard();
     this.clearPollTimer();
     const hadActiveLive = Boolean(

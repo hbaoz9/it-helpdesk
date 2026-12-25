@@ -30,6 +30,7 @@ if (!app.requestSingleInstanceLock()) {
   let controller: AgentController | null = null;
   let selectedCaptureSource: DesktopCapturerSource | null = null;
   let captureAuthorized = false;
+  let captureRevision = 0;
   let quitting = false;
 
   function publish(state: AgentSnapshot): void {
@@ -39,6 +40,7 @@ if (!app.requestSingleInstanceLock()) {
   }
 
   function requestRendererStop(reason: string): void {
+    captureRevision += 1;
     captureAuthorized = false;
     selectedCaptureSource = null;
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -203,6 +205,9 @@ if (!app.requestSingleInstanceLock()) {
         assertMainWindow(event);
         const input = requireRecord(value);
         const sourceId = requireString(input.sourceId, 'sourceId');
+        const agent = requireController();
+        const sessionId = agent.getSnapshot().activeSession?.id;
+        const revision = ++captureRevision;
         const sources = await desktopCapturer.getSources({
           types: ['screen'],
           thumbnailSize: { width: 0, height: 0 },
@@ -213,7 +218,14 @@ if (!app.requestSingleInstanceLock()) {
         const width = requireNumber(input.width, 'width');
         const height = requireNumber(input.height, 'height');
         const target = toDisplayTarget(source);
-        await requireController().prepareScreenShare(source.id, target);
+        if (!sessionId || agent.getSnapshot().activeSession?.id !== sessionId ||
+            revision !== captureRevision) {
+          throw new Error('Phiên hỗ trợ đã thay đổi. Hãy chọn lại màn hình.');
+        }
+        await agent.prepareScreenShare(source.id, target);
+        if (revision !== captureRevision || !agent.canCaptureScreen()) {
+          throw new Error('Phiên hỗ trợ không còn cho phép chia sẻ màn hình.');
+        }
         selectedCaptureSource = source;
         captureAuthorized = true;
         return { width, height };
@@ -344,7 +356,7 @@ if (!app.requestSingleInstanceLock()) {
     const agentSession = session.fromPartition(APP_PARTITION);
     agentSession.setDisplayMediaRequestHandler(
       (_request, callback) => {
-        if (!captureAuthorized || !selectedCaptureSource) {
+        if (!captureAuthorized || !selectedCaptureSource || !controller?.canCaptureScreen()) {
           callback(null);
           return;
         }

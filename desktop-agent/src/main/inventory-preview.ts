@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { HardwareReading, InventoryPreview, InventoryReceipt, InventorySubmission, InventoryTarget } from '../shared/hardware.js';
 import { InventoryOperationError } from '../shared/inventory-errors.js';
+import { inventoryFailureCode } from './inventory-ipc.js';
 import { collectHardware } from './hardware-collector.js';
 
 interface InventoryApi {
@@ -38,12 +39,21 @@ export class InventoryPreviewSession {
     const request = new AbortController();
     this.request = request;
     try {
-      const target = await api.inventoryTarget(deviceId, request.signal);
+      const target = await api.inventoryTarget(deviceId, request.signal).catch((error: unknown) => {
+        const reason = inventoryFailureCode(error);
+        if (reason === 'HTTPS_REQUIRED' || reason === 'ASSET_NOT_LINKED') return reason;
+        throw error;
+      });
       request.signal.throwIfAborted();
       const hardware = await this.collect(hostname, request.signal);
       request.signal.throwIfAborted();
       if (!hostname) delete hardware.hostname;
-      const preview = { id: randomUUID(), expiresAt: Date.now() + TTL, target, hardware };
+      const base = { id: randomUUID(), expiresAt: Date.now() + TTL, hardware };
+      if (typeof target === 'string') {
+        this.discard();
+        return { ...base, target: null, syncBlockedReason: target } satisfies InventoryPreview;
+      }
+      const preview = { ...base, target };
       this.api = api;
       this.deviceId = deviceId;
       this.preview = preview;
@@ -59,7 +69,7 @@ export class InventoryPreviewSession {
   async submit(api: InventoryApi, deviceId: string, previewId: string, includeHostname: boolean) {
     const preview = this.preview;
     const request = this.request;
-    if (!preview || !request || this.api !== api || this.deviceId !== deviceId ||
+    if (!preview?.target || !request || this.api !== api || this.deviceId !== deviceId ||
         preview.id !== previewId || preview.expiresAt <= Date.now() || this.submitting) {
       throw new InventoryOperationError('PREVIEW_INVALID', 'Bản xem trước không còn hợp lệ. Hãy đọc cấu hình lại.');
     }

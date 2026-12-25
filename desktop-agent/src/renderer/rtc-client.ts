@@ -31,7 +31,7 @@ export class AgentRtcClient {
   private localOfferPublished = false;
   private queuedLocalIce: WebRtcIceCandidate[] = [];
   private connected = false;
-  private syncing = false;
+  private syncingPeer: RTCPeerConnection | null = null;
   private lastRenegotiateAt = 0;
 
   constructor(
@@ -53,6 +53,7 @@ export class AgentRtcClient {
     this.queuedLocalIce = [];
 
     for (const track of stream.getTracks()) {
+      if (track.kind === 'video') track.contentHint = 'motion';
       peer.addTrack(track, stream);
     }
 
@@ -70,23 +71,25 @@ export class AgentRtcClient {
         return;
       }
       void this.bridge
-        .exchangeSignal(this.sessionId, { iceCandidate: candidate })
-        .catch((error: unknown) => this.reportError(error));
+        .exchangeSignal(this.sessionId, { iceCandidate: candidate, offerGeneration: this.offerGeneration })
+        .catch((error: unknown) => this.reportError(peer, error));
     };
 
     peer.onconnectionstatechange = () => {
+      if (this.peer !== peer) return;
       const connected = peer.connectionState === 'connected';
       if (connected === this.connected) return;
       this.connected = connected;
       this.onConnectionChange(connected);
-      if (this.sessionId) {
+      if (this.sessionId && this.localOfferPublished) {
         void this.bridge
-          .exchangeSignal(this.sessionId, { p2pConnected: connected })
-          .catch((error: unknown) => this.reportError(error));
+          .exchangeSignal(this.sessionId, { p2pConnected: connected, offerGeneration: this.offerGeneration })
+          .catch((error: unknown) => this.reportError(peer, error));
       }
     };
 
     peer.ontrack = (event) => {
+      if (this.peer !== peer) return;
       const remoteVideo = document.querySelector<HTMLVideoElement>(
         '#remote-preview',
       );
@@ -99,33 +102,36 @@ export class AgentRtcClient {
   }
 
   async sync(signal: WebRtcSignal): Promise<void> {
-    if (this.syncing || !this.peer || !this.sessionId) return;
-    this.syncing = true;
+    const peer = this.peer;
+    if (!peer || this.syncingPeer === peer || !this.localOfferPublished) return;
+    // Ignore a poll snapshot taken before the current offer reached the server.
+    if (signal.offerGeneration !== this.offerGeneration) return;
+    this.syncingPeer = peer;
     try {
       if (
         signal.renegotiateRequested &&
         Date.now() - this.lastRenegotiateAt > 1_000
       ) {
         this.lastRenegotiateAt = Date.now();
-        await this.publishOffer(this.peer);
+        await this.publishOffer(peer);
         return;
       }
 
-      const peer = this.peer;
       if (
         signal.sdpAnswer &&
         signal.offerGeneration !== this.answerAppliedGeneration &&
         peer.signalingState === 'have-local-offer'
       ) {
-        this.answerAppliedGeneration = signal.offerGeneration;
-        this.offerGeneration = signal.offerGeneration;
         await peer.setRemoteDescription(
           new RTCSessionDescription(signal.sdpAnswer),
         );
+        if (this.peer !== peer) return;
+        this.answerAppliedGeneration = signal.offerGeneration;
       }
 
       if (peer.remoteDescription) {
         while (
+          this.peer === peer &&
           this.addedRemoteIceCount < signal.technicianIceCandidates.length
         ) {
           const candidate =
@@ -136,8 +142,10 @@ export class AgentRtcClient {
           }
         }
       }
+    } catch (error) {
+      this.reportError(peer, error);
     } finally {
-      this.syncing = false;
+      if (this.syncingPeer === peer) this.syncingPeer = null;
     }
   }
 
@@ -145,6 +153,8 @@ export class AgentRtcClient {
     const peer = this.peer;
     this.peer = null;
     this.sessionId = null;
+    this.offerGeneration = 0;
+    this.lastRenegotiateAt = 0;
     this.queuedLocalIce = [];
     this.localOfferPublished = false;
     this.addedRemoteIceCount = 0;
@@ -169,23 +179,31 @@ export class AgentRtcClient {
     this.localOfferPublished = false;
     this.addedRemoteIceCount = 0;
     const offer = await peer.createOffer();
+    if (this.peer !== peer || this.sessionId !== sessionId) return;
     await peer.setLocalDescription(offer);
+    if (this.peer !== peer || this.sessionId !== sessionId) return;
     if (!offer.sdp) throw new Error('Không tạo được WebRTC Offer.');
 
     const signal = await this.bridge.exchangeSignal(sessionId, {
       sdpOffer: { type: 'offer', sdp: offer.sdp },
     });
+    if (this.peer !== peer || this.sessionId !== sessionId) return;
     this.offerGeneration = signal.offerGeneration;
     this.localOfferPublished = true;
 
     const queued = this.queuedLocalIce;
     this.queuedLocalIce = [];
     for (const iceCandidate of queued) {
-      await this.bridge.exchangeSignal(sessionId, { iceCandidate });
+      if (this.peer !== peer || this.sessionId !== sessionId) return;
+      await this.bridge.exchangeSignal(sessionId, {
+        iceCandidate,
+        offerGeneration: this.offerGeneration,
+      });
     }
   }
 
-  private reportError(error: unknown): void {
+  private reportError(peer: RTCPeerConnection, error: unknown): void {
+    if (this.peer !== peer) return;
     window.dispatchEvent(
       new CustomEvent('agent:rtc-error', {
         detail:

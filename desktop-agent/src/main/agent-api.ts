@@ -1,4 +1,5 @@
 import type { Session } from 'electron';
+import { InventoryOperationError } from '../shared/inventory-errors.js';
 import type {
   AgentDevice,
   AgentRemoteSession,
@@ -36,10 +37,19 @@ export class AgentApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'AgentApiError';
   }
+}
+
+export function isTerminalSessionError(error: unknown): boolean {
+  return error instanceof AgentApiError && error.status === 409 && (
+    error.code === 'REMOTE_SESSION_ENDED' ||
+    /^Live web remote session is only available when status is APPROVED or IN_PROGRESS \(current: (CANCELLED|ENDED|REJECTED|COMPLETED)\)$/.test(error.message) ||
+    /^Cannot cancel a session that is already (CANCELLED|ENDED|REJECTED|COMPLETED)$/.test(error.message)
+  );
 }
 
 export class AgentConnectionError extends Error {}
@@ -157,13 +167,28 @@ export class AgentApiClient {
   private requireInventoryTransport() {
     const url = new URL(this.baseUrl);
     if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
-      throw new Error('Đồng bộ cấu hình yêu cầu HTTPS ngoài máy local.');
+      throw new InventoryOperationError('HTTPS_REQUIRED');
     }
   }
 
-  inventoryTarget(deviceId: string, signal: AbortSignal): Promise<InventoryTarget> {
+  async inventoryTarget(deviceId: string, signal: AbortSignal): Promise<InventoryTarget> {
     this.requireInventoryTransport();
-    return this.request(`/inventory/devices/${encodeURIComponent(deviceId)}/target`, { signal, redirect: 'error' });
+    const target = await this.request<Partial<InventoryTarget> | null>(
+      `/inventory/devices/${encodeURIComponent(deviceId)}/target`, { signal, redirect: 'error' },
+    );
+    if (!target || typeof target.linkId !== 'string' || !target.linkId ||
+        typeof target.assetTag !== 'string' || typeof target.assetName !== 'string' ||
+        typeof target.revision !== 'number' || !Number.isSafeInteger(target.revision) || target.revision < 0 ||
+        (target.lastSyncedAt !== null && typeof target.lastSyncedAt !== 'string')) {
+      throw new InventoryOperationError('INVALID_RESPONSE');
+    }
+    return {
+      linkId: target.linkId,
+      assetTag: target.assetTag,
+      assetName: target.assetName,
+      revision: target.revision,
+      lastSyncedAt: target.lastSyncedAt,
+    };
   }
 
   submitInventory(deviceId: string, payload: InventorySubmission, signal: AbortSignal): Promise<InventoryReceipt> {
@@ -208,11 +233,12 @@ export class AgentApiClient {
   async getLiveState(
     sessionId: string,
     consumeInputs: boolean,
+    signal?: AbortSignal,
   ): Promise<LiveSessionState> {
-    const query = consumeInputs ? '?consumeInputs=true' : '';
+    const query = consumeInputs ? '?consumeInputs=true&includeFrame=false' : '?includeFrame=false';
     const result = await this.request<{ live: LiveSessionState }>(
       `/remote-support/sessions/${encodeURIComponent(sessionId)}/live${query}`,
-      {},
+      { signal },
       2_500,
     );
     return result.live;
@@ -221,10 +247,11 @@ export class AgentApiClient {
   async updateLiveSettings(
     sessionId: string,
     payload: { streaming?: boolean; remoteControlEnabled?: boolean },
+    signal?: AbortSignal,
   ): Promise<LiveSessionState> {
     const result = await this.request<{ live: LiveSessionState }>(
       `/remote-support/sessions/${encodeURIComponent(sessionId)}/live-settings`,
-      { method: 'PATCH', body: JSON.stringify(payload) },
+      { method: 'PATCH', body: JSON.stringify(payload), signal },
       4_000,
     );
     return result.live;
@@ -233,10 +260,11 @@ export class AgentApiClient {
   async exchangeSignal(
     sessionId: string,
     payload: WebRtcSignalPayload,
+    signal?: AbortSignal,
   ): Promise<WebRtcSignal> {
     const result = await this.request<{ webrtc: WebRtcSignal }>(
       `/remote-support/sessions/${encodeURIComponent(sessionId)}/webrtc-signal`,
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', body: JSON.stringify(payload), signal },
     );
     return result.webrtc;
   }
@@ -244,10 +272,11 @@ export class AgentApiClient {
   async pushFrame(
     sessionId: string,
     payload: { frameDataUrl: string; width: number; height: number },
+    signal?: AbortSignal,
   ): Promise<void> {
     await this.request<{ ok: true; frameUpdatedAt: number }>(
       `/remote-support/sessions/${encodeURIComponent(sessionId)}/live-frame`,
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', body: JSON.stringify(payload), signal },
       4_000,
     );
   }
@@ -288,11 +317,16 @@ export class AgentApiClient {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     let response: Response;
+    let body: unknown;
     try {
       response = await fetch(new URL(path.replace(/^\//, ''), `${this.baseUrl}/`), {
         ...init,
         headers,
         signal: init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal,
+      });
+      body = await response.json().catch((error: unknown) => {
+        if (controller.signal.aborted || init.signal?.aborted) throw error;
+        return null;
       });
     } catch (error) {
       if (init.signal?.aborted) init.signal.throwIfAborted();
@@ -311,7 +345,6 @@ export class AgentApiClient {
       await this.storeSessionCookie(response.headers.get('set-cookie'));
     }
 
-    const body: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const message =
         body &&
@@ -320,7 +353,9 @@ export class AgentApiClient {
         typeof body.message === 'string'
           ? body.message
           : `Backend trả về lỗi HTTP ${response.status}.`;
-      throw new AgentApiError(message, response.status);
+      const code = body && typeof body === 'object' && 'code' in body &&
+        typeof body.code === 'string' ? body.code : undefined;
+      throw new AgentApiError(message, response.status, code);
     }
     return body as T;
   }

@@ -14,12 +14,13 @@ export async function inventoryIpcResult<T>(operation: 'prepare' | 'submit', run
   }
 }
 
-function inventoryFailureCode(error: unknown): InventoryFailureCode {
+export function inventoryFailureCode(error: unknown): InventoryFailureCode {
   if (error instanceof InventoryOperationError) return error.code;
   if (error instanceof AgentConnectionError) return 'CONNECTION';
   if (error instanceof Error && error.name === 'AbortError') return 'CANCELLED';
   if (!(error instanceof AgentApiError)) return 'UNKNOWN';
   if (error.status === 401) return 'SESSION_EXPIRED';
+  if (error.status === 403 && error.message === 'Inventory requires HTTPS outside loopback.') return 'HTTPS_REQUIRED';
   if (error.status === 404 && error.message === 'Không tìm thấy thiết bị.') return 'DEVICE_UNAVAILABLE';
   if (error.status !== 409) return 'UNKNOWN';
   // This API supplies status and message, but no domain-specific error code.
